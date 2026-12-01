@@ -128,6 +128,7 @@ function Feed({ userId, classId }: { userId: string; classId: string }) {
   const [posts, setPosts] = useState<Post[]>([]);
   const [subs, setSubs] = useState<Submission[]>([]);
   const [done, setDone] = useState<Set<string>>(new Set());
+  const [section, setSection] = useState<"content" | "work">("content");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -184,9 +185,27 @@ function Feed({ userId, classId }: { userId: string; classId: string }) {
   if (error) return <p className="error">{error}</p>;
   if (posts.length === 0) return <p className="muted empty">Ton professeur n&apos;a encore rien publié.</p>;
 
+  const isWork = (p: Post) => p.kind === "assignment" || p.kind === "todo";
+  const content = posts.filter((p) => !isWork(p));
+  const work = posts.filter(isWork);
+  const pending = work.filter((p) => (p.kind === "todo" ? !done.has(p.id) : !subs.some((x) => x.post_id === p.id))).length;
+  const shown = section === "content" ? content : work;
+
   return (
+    <div>
+      <div className="tabs sub feed-sections" role="tablist">
+        <button role="tab" aria-selected={section === "content"} className={section === "content" ? "on" : ""} onClick={() => setSection("content")}>
+          Contenus de cours ({content.length})
+        </button>
+        <button role="tab" aria-selected={section === "work"} className={section === "work" ? "on" : ""} onClick={() => setSection("work")}>
+          Travail à faire ({work.length}){pending > 0 && <span className="nbadge">{pending}</span>}
+        </button>
+      </div>
+      {shown.length === 0 && (
+        <p className="muted empty">{section === "content" ? "Aucun contenu de cours pour l'instant." : "Aucun travail à faire pour l'instant."}</p>
+      )}
     <div className="posts">
-      {posts.map((p) => (
+      {shown.map((p) => (
         <StudentPost
           key={p.id}
           post={p}
@@ -197,6 +216,7 @@ function Feed({ userId, classId }: { userId: string; classId: string }) {
           onChanged={load}
         />
       ))}
+    </div>
     </div>
   );
 }
