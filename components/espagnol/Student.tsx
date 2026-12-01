@@ -205,7 +205,34 @@ function Feed({ userId, classId }: { userId: string; classId: string }) {
         <p className="muted empty">{section === "content" ? "Aucun contenu de cours pour l'instant." : "Aucun travail à faire pour l'instant."}</p>
       )}
     <div className="posts">
-      {shown.map((p) => (
+      {section === "work" ? (
+        <>
+          {([
+            ["assignment", "📤 À rendre au prof"],
+            ["todo", "✏️ À faire (rien à rendre)"],
+          ] as const).map(([k, label]) => {
+            const group = work.filter((p) => p.kind === k);
+            if (group.length === 0) return null;
+            return (
+              <section key={k} className="work-group">
+                <h3 className="sect">{label} ({group.length})</h3>
+                {group.map((p) => (
+                  <StudentPost
+                    key={p.id}
+                    post={p}
+                    userId={userId}
+                    sub={subs.find((s) => s.post_id === p.id) ?? null}
+                    done={done.has(p.id)}
+                    onToggleDone={() => toggleDone(p.id)}
+                    onChanged={load}
+                  />
+                ))}
+              </section>
+            );
+          })}
+        </>
+      ) : (
+        shown.map((p) => (
         <StudentPost
           key={p.id}
           post={p}
@@ -215,7 +242,8 @@ function Feed({ userId, classId }: { userId: string; classId: string }) {
           onToggleDone={() => toggleDone(p.id)}
           onChanged={load}
         />
-      ))}
+        ))
+      )}
     </div>
     </div>
   );
@@ -255,7 +283,7 @@ function StudentPost({
       <h3>{post.title}</h3>
       {(post.due || post.due_at) && (
         <p className="due small">
-          📅 {post.kind === "todo" ? "À faire pour" : "À rendre pour"}{" "}
+          📅 {post.kind === "todo" ? "À faire pour" : "À rendre au prof pour"}{" "}
           {post.due ? `le cours du ${sessionLabel(post.due)}` : `le ${formatDateTime(post.due_at!)}`}
         </p>
       )}

@@ -123,7 +123,7 @@ export default function Home({
                 <span className="when">{formatShortDay(p.due_at.slice(0, 10))}</span>
                 <span className="what">
                   <strong>{p.title}</strong>
-                  <span className="muted small">{className(p.class_id)} · {p.kind === "todo" ? "à faire" : "à rendre"}</span>
+                  <span className="muted small">{className(p.class_id)} · {p.kind === "todo" ? "à faire" : "à rendre au prof"}</span>
                 </span>
               </li>
             ))}

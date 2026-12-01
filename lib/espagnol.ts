@@ -67,7 +67,7 @@ export type PostKind = "resource" | "assignment" | "todo" | "announcement";
 
 export const KIND_LABEL: Record<PostKind, string> = {
   resource: "Ressource",
-  assignment: "Travail à rendre",
+  assignment: "Travail à rendre au prof",
   todo: "Travail à faire",
   announcement: "Annonce",
 };

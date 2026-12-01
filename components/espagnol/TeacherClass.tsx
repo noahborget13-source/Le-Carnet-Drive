@@ -337,7 +337,7 @@ export function Composer({
             <select value={kind} disabled={editing} onChange={(e) => setKind(e.target.value as PostKind)}>
               {section !== "homework" && <option value="resource">Ressource / contenu de cours</option>}
               <option value="todo">Travail à faire (rien à rendre)</option>
-              <option value="assignment">Travail à rendre (les élèves déposent leur rendu)</option>
+              <option value="assignment">Travail à rendre au prof (les élèves déposent leur rendu)</option>
               {section !== "homework" && <option value="announcement">Annonce</option>}
             </select>
           </label>
@@ -364,7 +364,7 @@ export function Composer({
         )}
         {hasDue && (
           <label>
-            {kind === "todo" ? "À faire pour le cours du" : "À rendre pour le cours du"}
+            {kind === "todo" ? "À faire pour le cours du" : "À rendre au prof pour le cours du"}
             <select value={dueKey} onChange={(e) => setDueKey(e.target.value)}>
               <option value="">— Pas de date —</option>
               {dueOptions.map((l) => (
@@ -455,7 +455,7 @@ function PostCard({
       <h3>{post.title}</h3>
       {(post.due || post.due_at) && (
         <p className="due small">
-          📅 {post.kind === "todo" ? "À faire pour" : "À rendre pour"}{" "}
+          📅 {post.kind === "todo" ? "À faire pour" : "À rendre au prof pour"}{" "}
           {post.due ? `le cours du ${sessionLabel(post.due)}` : `le ${formatDateTime(post.due_at!)}`}
         </p>
       )}

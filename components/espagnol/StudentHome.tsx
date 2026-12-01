@@ -149,7 +149,7 @@ export default function StudentHome({
                     {p.kind === "todo" ? (
                       <span className={`tag ${done.has(p.id) ? "ok" : ""}`}>{done.has(p.id) ? "Fait" : "Non Fait"}</span>
                     ) : (
-                      <span className="tag">À rendre</span>
+                      <span className="tag">À rendre au prof</span>
                     )}
                   </div>
                   <strong>{p.title}</strong>
