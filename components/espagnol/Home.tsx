@@ -15,7 +15,7 @@ import {
   type Slot,
 } from "@/lib/espagnol";
 
-type DuePost = { id: string; class_id: string; kind: string; title: string; due_at: string };
+type DuePost = { id: string; class_id: string; kind: string; handin?: string; title: string; due_at: string };
 type ToGrade = { id: string; student_id: string; submitted_at: string; es_posts: { title: string; class_id: string } | null };
 
 // Accueil du prof : cours du jour, travaux à venir, rendus à corriger
@@ -44,7 +44,7 @@ export default function Home({
       es.from("es_settings").select("q1_monday").limit(1).maybeSingle(),
       es
         .from("es_posts")
-        .select("id,class_id,kind,title,due_at")
+        .select("id,class_id,kind,handin,title,due_at")
         .in("kind", ["todo", "assignment"])
         .not("due_at", "is", null)
         .gte("due_at", now.toISOString())
@@ -123,7 +123,7 @@ export default function Home({
                 <span className="when">{formatShortDay(p.due_at.slice(0, 10))}</span>
                 <span className="what">
                   <strong>{p.title}</strong>
-                  <span className="muted small">{className(p.class_id)} · {p.kind === "todo" ? "à faire" : "à rendre au prof"}</span>
+                  <span className="muted small">{className(p.class_id)} · {p.kind === "todo" ? "à faire" : p.handin === "prof" ? "à rendre au prof" : "à rendre sur le site"}</span>
                 </span>
               </li>
             ))}

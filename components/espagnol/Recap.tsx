@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { KIND_LABEL, POST_SELECT, getEs, postSortKey, sessionLabel, type ClassRow, type Post } from "@/lib/espagnol";
+import { POST_SELECT, postLabel, getEs, postSortKey, sessionLabel, type ClassRow, type Post } from "@/lib/espagnol";
 
 // Récapitulatif du cahier de textes : contenus et travail donné, classés par cours
 export default function Recap({ classes }: { classes: ClassRow[] }) {
@@ -68,7 +68,7 @@ export default function Recap({ classes }: { classes: ClassRow[] }) {
                   <td className="left">
                     {p.kind === "todo" || p.kind === "assignment" ? (
                       <>
-                        <span className="badge">{KIND_LABEL[p.kind]}</span> <strong>{p.title}</strong>
+                        <span className="badge">{postLabel(p)}</span> <strong>{p.title}</strong>
                         {p.due && <div className="small">Pour le cours du {sessionLabel(p.due)}</div>}
                         {p.body && <div className="small">{p.body}</div>}
                       </>

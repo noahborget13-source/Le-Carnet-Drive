@@ -3,7 +3,8 @@
 import { useDialog } from "../Dialogs";
 import { useCallback, useEffect, useState } from "react";
 import {
-  KIND_LABEL,
+  postLabel,
+  usesSubs,
   POST_SELECT,
   appelKey,
   formatDay,
@@ -58,7 +59,7 @@ export default function CahierSaisie({ classes, userId }: { classes: ClassRow[];
   }, [load]);
 
   async function remove(p: Post) {
-    if (!(await dialog.confirm({ title: "Supprimer cette publication ?", message: `« ${p.title} »${p.kind === "assignment" ? "\nLes rendus des élèves seront aussi supprimés." : ""}`, confirmLabel: "Supprimer" }))) return;
+    if (!(await dialog.confirm({ title: "Supprimer cette publication ?", message: `« ${p.title} »${usesSubs(p) ? "\nLes rendus des élèves seront aussi supprimés." : ""}`, confirmLabel: "Supprimer" }))) return;
     const { error } = await es.from("es_posts").delete().eq("id", p.id);
     if (error) setError(error.message);
     else await load();
@@ -95,7 +96,7 @@ export default function CahierSaisie({ classes, userId }: { classes: ClassRow[];
       ) : (
         <article key={p.id} className={`card post kind-${p.kind}${p.published ? "" : " draft"}`}>
           <header>
-            <span className={`badge ${p.kind}`}>{KIND_LABEL[p.kind]}</span>
+            <span className={`badge ${p.kind}`}>{postLabel(p)}</span>
             {!p.published && <span className="badge draft">Brouillon (masqué)</span>}
             {p.due && <span className="muted small date">Pour le cours du {sessionLabel(p.due)}</span>}
           </header>

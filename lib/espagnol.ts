@@ -65,9 +65,22 @@ export type SubFile = {
 
 export type PostKind = "resource" | "assignment" | "todo" | "announcement";
 
+export type Handin = "site" | "prof";
+type KindHandin = { kind: PostKind; handin?: Handin };
+// « À rendre au prof » : pas de dépôt sur le site, l'élève coche « rendu »
+export const isPaper = (p: KindHandin) => p.kind === "assignment" && p.handin === "prof";
+// l'élève coche « fait / rendu » (travail à faire, ou travail à rendre au prof)
+export const usesDone = (p: KindHandin) => p.kind === "todo" || isPaper(p);
+// l'élève dépose un rendu sur le site
+export const usesSubs = (p: KindHandin) => p.kind === "assignment" && !isPaper(p);
+export const postLabel = (p: KindHandin) =>
+  p.kind === "assignment" ? (isPaper(p) ? "Travail à rendre au prof" : "Travail à rendre sur le site") : KIND_LABEL[p.kind];
+export const dueVerb = (p: KindHandin) =>
+  p.kind === "todo" ? "À faire pour" : isPaper(p) ? "À rendre au prof pour" : "À rendre sur le site pour";
+
 export const KIND_LABEL: Record<PostKind, string> = {
   resource: "Ressource",
-  assignment: "Travail à rendre au prof",
+  assignment: "Travail à rendre",
   todo: "Travail à faire",
   announcement: "Annonce",
 };
@@ -76,6 +89,7 @@ export type Post = {
   id: string;
   class_id: string;
   kind: PostKind;
+  handin?: Handin; // pour un « travail à rendre » : sur le site ou en main propre au prof
   title: string;
   body: string;
   due_at: string | null;

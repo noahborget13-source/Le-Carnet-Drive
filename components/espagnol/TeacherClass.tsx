@@ -3,7 +3,12 @@
 import { useDialog } from "../Dialogs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  KIND_LABEL,
+  dueVerb,
+  isPaper,
+  postLabel,
+  usesDone,
+  usesSubs,
+  type Handin,
   POST_SELECT,
   ensureLessonSession,
   lessonLabel,
@@ -66,7 +71,7 @@ export default function TeacherClass({ userId, cls, profiles, onDeleted, onProfi
     else {
       const list = ((p.data ?? []) as unknown as Post[]).sort((a, b) => postSortKey(b).localeCompare(postSortKey(a)));
       setPosts(list);
-      const todoIds = list.filter((x) => x.kind === "todo").map((x) => x.id);
+      const todoIds = list.filter(usesDone).map((x) => x.id);
       if (todoIds.length) {
         const d = await es.from("es_post_done").select("post_id,student_id").in("post_id", todoIds);
         if (d.error) setError(d.error.message);
@@ -74,7 +79,7 @@ export default function TeacherClass({ userId, cls, profiles, onDeleted, onProfi
       } else setDoneRows([]);
       setCodes(new Map(((k.data ?? []) as { user_id: string; code: string }[]).map((x): [string, string] => [x.user_id, x.code])));
       setMembers((m.data ?? []).map((x: { student_id: string }) => x.student_id));
-      const ids = list.filter((x) => x.kind === "assignment").map((x) => x.id);
+      const ids = list.filter(usesSubs).map((x) => x.id);
       if (ids.length) {
         const s = await es.from("es_submissions").select("*, es_submission_files(*)").in("post_id", ids);
         if (s.error) setError(s.error.message);
@@ -194,6 +199,7 @@ export function Composer({
   const es = getEs();
   const editing = !!post;
   const [kind, setKind] = useState<PostKind>(post?.kind ?? (section === "homework" ? "todo" : "resource"));
+  const [handin, setHandin] = useState<Handin>(post?.handin ?? "site");
   const [title, setTitle] = useState(post?.title ?? "");
   const [body, setBody] = useState(post?.body ?? "");
   const [lessons, setLessons] = useState<Lesson[]>([]);
@@ -284,6 +290,7 @@ export function Composer({
       due_session_id: dueSessionId,
       due_at: due ? lessonStartIso(due) : post && !post.due && post.due_at && hasDue ? post.due_at : null,
       published,
+      handin: kind === "assignment" ? handin : "site",
     };
     let postId: string;
     if (post) {
@@ -337,10 +344,19 @@ export function Composer({
             <select value={kind} disabled={editing} onChange={(e) => setKind(e.target.value as PostKind)}>
               {section !== "homework" && <option value="resource">Ressource / contenu de cours</option>}
               <option value="todo">Travail à faire (rien à rendre)</option>
-              <option value="assignment">Travail à rendre au prof (les élèves déposent leur rendu)</option>
+              <option value="assignment">Travail à rendre</option>
               {section !== "homework" && <option value="announcement">Annonce</option>}
             </select>
           </label>
+          {kind === "assignment" && (
+            <label>
+              À rendre comment ?
+              <select value={handin} onChange={(e) => setHandin(e.target.value as Handin)}>
+                <option value="site">Sur le site (les élèves déposent leur rendu)</option>
+                <option value="prof">Au prof (en main propre, rien à déposer)</option>
+              </select>
+            </label>
+          )}
         </div>
       )}
       <div className="row">
@@ -364,7 +380,7 @@ export function Composer({
         )}
         {hasDue && (
           <label>
-            {kind === "todo" ? "À faire pour le cours du" : "À rendre au prof pour le cours du"}
+            {kind === "todo" ? "À faire pour le cours du" : kind === "assignment" && handin === "prof" ? "À rendre au prof pour le cours du" : "À rendre sur le site pour le cours du"}
             <select value={dueKey} onChange={(e) => setDueKey(e.target.value)}>
               <option value="">— Pas de date —</option>
               {dueOptions.map((l) => (
@@ -448,14 +464,14 @@ function PostCard({
   return (
     <article className={`card post kind-${post.kind}${post.published ? "" : " draft"}`}>
       <header>
-        <span className={`badge ${post.kind}`}>{KIND_LABEL[post.kind]}</span>
+        <span className={`badge ${post.kind}`}>{postLabel(post)}</span>
         {!post.published && <span className="badge draft">Brouillon (masqué)</span>}
         <span className="muted small date">{post.given ? `Cours du ${sessionLabel(post.given)}` : formatDateTime(post.created_at)}</span>
       </header>
       <h3>{post.title}</h3>
       {(post.due || post.due_at) && (
         <p className="due small">
-          📅 {post.kind === "todo" ? "À faire pour" : "À rendre au prof pour"}{" "}
+          📅 {dueVerb(post)}{" "}
           {post.due ? `le cours du ${sessionLabel(post.due)}` : `le ${formatDateTime(post.due_at!)}`}
         </p>
       )}
@@ -463,25 +479,25 @@ function PostCard({
       <Attachments files={files} />
       {error && <p className="error">{error}</p>}
       <div className="post-actions">
-        {post.kind === "todo" && (
+        {usesDone(post) && (
           <button onClick={() => setOpen(!open)}>
-            {open ? "Masquer" : "Voir"} qui a fini ({doneBy.length}/{studentCount})
+            {open ? "Masquer" : "Voir"} {isPaper(post) ? "qui a rendu" : "qui a fini"} ({doneBy.length}/{studentCount})
           </button>
         )}
-        {post.kind === "assignment" && (
+        {usesSubs(post) && (
           <button onClick={() => setOpen(!open)}>
             {open ? "Masquer" : "Voir"} les rendus ({subs.length}/{studentCount})
           </button>
         )}
       </div>
-      {open && post.kind === "todo" && (
+      {open && usesDone(post) && (
         <div className="subs">
           {members.length === 0 ? (
             <p className="muted small">Aucun élève dans la classe.</p>
           ) : (
             <>
               <p className="small">
-                <strong>Ont fini :</strong>{" "}
+                <strong>{isPaper(post) ? "Disent avoir rendu :" : "Ont fini :"}</strong>{" "}
                 {members.filter((id) => doneBy.includes(id)).map((id) => profiles.get(id)?.full_name || "Élève").join(", ") || "personne pour l'instant"}
               </p>
               <p className="small">
@@ -492,7 +508,7 @@ function PostCard({
           )}
         </div>
       )}
-      {open && post.kind === "assignment" && (
+      {open && usesSubs(post) && (
         <div className="subs">
           {subs.length === 0 ? (
             <p className="muted small">Aucun rendu pour l&apos;instant.</p>

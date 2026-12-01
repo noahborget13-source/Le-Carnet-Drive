@@ -4,7 +4,11 @@ import { useDialog } from "../Dialogs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ES_BUCKET,
-  KIND_LABEL,
+  dueVerb,
+  isPaper,
+  postLabel,
+  usesDone,
+  usesSubs,
   POST_SELECT,
   postSortKey,
   sessionLabel,
@@ -144,13 +148,13 @@ function Feed({ userId, classId }: { userId: string; classId: string }) {
     }
     const list = ((p.data ?? []) as unknown as Post[]).sort((a, b) => postSortKey(b).localeCompare(postSortKey(a)));
     setPosts(list);
-    const ids = list.filter((x) => x.kind === "assignment").map((x) => x.id);
+    const ids = list.filter(usesSubs).map((x) => x.id);
     if (ids.length) {
       const s = await es.from("es_submissions").select("*, es_submission_files(*)").in("post_id", ids);
       if (s.error) setError(s.error.message);
       else setSubs((s.data ?? []) as Submission[]);
     } else setSubs([]);
-    const todoIds = list.filter((x) => x.kind === "todo").map((x) => x.id);
+    const todoIds = list.filter(usesDone).map((x) => x.id);
     if (todoIds.length) {
       const d = await es.from("es_post_done").select("post_id").in("post_id", todoIds);
       if (d.error) setError(d.error.message);
@@ -188,7 +192,7 @@ function Feed({ userId, classId }: { userId: string; classId: string }) {
   const isWork = (p: Post) => p.kind === "assignment" || p.kind === "todo";
   const content = posts.filter((p) => !isWork(p));
   const work = posts.filter(isWork);
-  const pending = work.filter((p) => (p.kind === "todo" ? !done.has(p.id) : !subs.some((x) => x.post_id === p.id))).length;
+  const pending = work.filter((p) => (usesDone(p) ? !done.has(p.id) : !subs.some((x) => x.post_id === p.id))).length;
   const shown = section === "content" ? content : work;
 
   return (
@@ -208,10 +212,11 @@ function Feed({ userId, classId }: { userId: string; classId: string }) {
       {section === "work" ? (
         <>
           {([
-            ["assignment", "📤 À rendre au prof"],
+            ["site", "📤 À rendre sur le site"],
+            ["prof", "📝 À rendre au prof"],
             ["todo", "✏️ À faire (rien à rendre)"],
           ] as const).map(([k, label]) => {
-            const group = work.filter((p) => p.kind === k);
+            const group = work.filter((p) => (k === "todo" ? p.kind === "todo" : k === "prof" ? isPaper(p) : usesSubs(p)));
             if (group.length === 0) return null;
             return (
               <section key={k} className="work-group">
@@ -271,31 +276,34 @@ function StudentPost({
   return (
     <article className={`card post kind-${post.kind}`}>
       <header>
-        <span className={`badge ${post.kind}`}>{KIND_LABEL[post.kind]}</span>
-        {post.kind === "assignment" && (
+        <span className={`badge ${post.kind}`}>{postLabel(post)}</span>
+        {usesSubs(post) && (
           <span className={`badge status ${sub ? "done" : overdue ? "late" : "todo"}`}>{status}</span>
         )}
-        {post.kind === "todo" && (
-          <span className={`badge status ${done ? "done" : "todo"}`}>{done ? "Fait ✓" : "À faire"}</span>
+        {usesDone(post) && (
+          <span className={`badge status ${done ? "done" : "todo"}`}>
+            {isPaper(post) ? (done ? "Rendu ✓" : "À rendre") : done ? "Fait ✓" : "À faire"}
+          </span>
         )}
         <span className="muted small date">{post.given ? `Cours du ${sessionLabel(post.given)}` : formatDateTime(post.created_at)}</span>
       </header>
       <h3>{post.title}</h3>
       {(post.due || post.due_at) && (
         <p className="due small">
-          📅 {post.kind === "todo" ? "À faire pour" : "À rendre au prof pour"}{" "}
+          📅 {dueVerb(post)}{" "}
           {post.due ? `le cours du ${sessionLabel(post.due)}` : `le ${formatDateTime(post.due_at!)}`}
         </p>
       )}
       {post.body && <p className="body">{post.body}</p>}
       <Attachments files={files} />
-      {post.kind === "todo" && (
+      {isPaper(post) && <p className="small muted">À remettre en main propre à ton professeur : rien à déposer sur le site.</p>}
+      {usesDone(post) && (
         <label className="check done-check">
           <input type="checkbox" checked={done} onChange={onToggleDone} />
-          J&apos;ai fini ce travail
+          {isPaper(post) ? "Je l'ai rendu au prof" : "J'ai fini ce travail"}
         </label>
       )}
-      {post.kind === "assignment" && <SubmitBox post={post} userId={userId} sub={sub} onChanged={onChanged} />}
+      {usesSubs(post) && <SubmitBox post={post} userId={userId} sub={sub} onChanged={onChanged} />}
     </article>
   );
 }

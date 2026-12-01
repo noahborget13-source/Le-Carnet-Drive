@@ -7,9 +7,11 @@ import {
   formatShortDay,
   getEs,
   hhmm,
+  isPaper,
   mondayOf,
   POST_SELECT,
   toYmd,
+  usesDone,
   weekKindOf,
   type ClassRow,
   type Post,
@@ -146,17 +148,17 @@ export default function StudentHome({
                 <div key={p.id} className="work-item">
                   <div className="wi-top">
                     <span className="wi-class">{classOf.get(p.class_id)?.name ?? ""}</span>
-                    {p.kind === "todo" ? (
-                      <span className={`tag ${done.has(p.id) ? "ok" : ""}`}>{done.has(p.id) ? "Fait" : "Non Fait"}</span>
+                    {usesDone(p) ? (
+                      <span className={`tag ${done.has(p.id) ? "ok" : ""}`}>{isPaper(p) ? (done.has(p.id) ? "Rendu" : "À rendre au prof") : done.has(p.id) ? "Fait" : "Non Fait"}</span>
                     ) : (
-                      <span className="tag">À rendre au prof</span>
+                      <span className="tag">À rendre sur le site</span>
                     )}
                   </div>
                   <strong>{p.title}</strong>
                   {p.body && <p className="wi-body">{p.body}</p>}
-                  {p.kind === "todo" && (
+                  {usesDone(p) && (
                     <label className="wi-check">
-                      <input type="checkbox" checked={done.has(p.id)} onChange={() => toggleDone(p.id)} /> J&apos;ai terminé
+                      <input type="checkbox" checked={done.has(p.id)} onChange={() => toggleDone(p.id)} /> {isPaper(p) ? "Je l'ai rendu au prof" : "J'ai terminé"}
                     </label>
                   )}
                 </div>
