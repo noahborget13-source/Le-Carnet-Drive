@@ -831,3 +831,28 @@ button.danger-solid{background:#d23f45;border-color:#d23f45;color:#fff}
 /* Code perso élève */
 .code-hint{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;margin-bottom:12px;border:1px solid var(--border);border-radius:12px;background:var(--panel)}
 .code-hint span{flex:1;min-width:200px;font-size:.92rem}
+
+/* Grande fenêtre Bibliothèque (joindre des fichiers) */
+.modal.picker.big { max-width: 1100px; width: min(96vw, 1100px); height: min(92vh, 900px); position: relative; }
+.modal.picker.big.dragging { outline: 3px dashed var(--accent); outline-offset: -6px; }
+.pk-toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+.pk-toolbar .crumbs { flex: 1 1 260px; min-width: 0; }
+.pk-toolbar input[type=search] { flex: 1 1 220px; min-width: 0; }
+.pk-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.pk-folder { display: flex; align-items: center; gap: 8px; padding: 12px; text-align: left; min-height: 48px; }
+.pk-folder .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-up { align-self: flex-start; }
+.pk-all { display: flex; align-items: center; gap: 8px; font-size: .9rem; padding: 4px; }
+.pick-list li.on { background: var(--accent-glow); }
+.pick-list label { padding: 12px 8px; }
+.pk-actions { display: flex; gap: 8px; }
+.pk-drop { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.5); color: #fff; font-size: 1.2rem; font-weight: 600; pointer-events: none; }
+.modal.picker.big .picker-body { position: relative; }
+@media (max-width: 700px) {
+  .overlay:has(.modal.picker.big) { padding: 0; }
+  .modal.picker.big { width: 100vw; max-width: none; height: 100dvh; border-radius: 0; }
+  .pk-date { display: none; }
+  .modal footer { flex-wrap: wrap; gap: 8px; }
+  .pk-actions { width: 100%; }
+  .pk-actions button { flex: 1; min-height: 44px; }
+}

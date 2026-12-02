@@ -408,7 +408,7 @@ export function Composer({
       </label>
 
       <div className="attach-bar">
-        <button type="button" onClick={() => setPicking(true)}>📚 Joindre depuis la bibliothèque</button>
+        <button type="button" className="primary" onClick={() => setPicking(true)}>📚 Joindre depuis la bibliothèque</button>
         <input ref={inputRef} type="file" multiple hidden onChange={(e) => e.target.files && addNew(e.target.files)} />
         <button type="button" onClick={() => inputRef.current?.click()}>⬆ Téléverser des fichiers</button>
       </div>
@@ -426,6 +426,7 @@ export function Composer({
 
       {picking && (
         <FilePicker
+          userId={userId}
           selected={attached}
           onClose={() => setPicking(false)}
           onConfirm={(files) => {
