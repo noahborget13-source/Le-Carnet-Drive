@@ -392,7 +392,8 @@ export default function Library({ userId, pick }: { userId: string; pick?: PickM
                       {via ? `✓ Dossier partagé avec ${cls.name} · retirer` : `Partager le dossier avec ${cls.name}`}
                     </button>
                   );
-                })()}ton onClick={() => setMoving({ type: "folder", id: f.id, name: f.name })}>Déplacer</button>
+                })()}
+                <button onClick={() => setMoving({ type: "folder", id: f.id, name: f.name })}>Déplacer</button>
                 <button className="danger" onClick={() => removeFolder(f)}>Supprimer</button>
               </span>
               )}
