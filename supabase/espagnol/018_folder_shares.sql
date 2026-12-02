@@ -1,0 +1,1 @@
+-- Partage de dossiers entiers (appliqué via apply_migration es_folder_shares): es_folder_shares, es_private.folder_shared_to_me, can_read_file étendu, lecture élève des dossiers partagés

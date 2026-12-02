@@ -25,20 +25,22 @@ export default function Library({ userId, pick }: { userId: string; pick?: PickM
   const [classes, setClasses] = useState<ClassRow[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [shares, setShares] = useState<Map<string, Set<string>>>(new Map());
-  const [sharing, setSharing] = useState<{ title: string; fileIds: string[] } | null>(null);
+  const [sharing, setSharing] = useState<{ title: string; fileIds: string[]; folderId?: string } | null>(null);
+  const [folderShares, setFolderShares] = useState<Map<string, Set<string>>>(new Map());
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragItem, setDragItem] = useState<{ type: "file" | "folder"; id: string } | null>(null);
   const [overTarget, setOverTarget] = useState<string | null>(null); // id de dossier, ou "root"
   const [moving, setMoving] = useState<{ type: "file" | "folder"; id: string; name: string } | null>(null);
 
   const load = useCallback(async () => {
-    const [f, fi, c, sh] = await Promise.all([
+    const [f, fi, c, sh, fs] = await Promise.all([
       es.from("es_folders").select("id,parent_id,name,class_id").order("name"),
       es.from("es_files").select("*").order("created_at", { ascending: false }),
       es.from("es_classes").select("id,name,code,created_at").order("created_at"),
       es.from("es_file_shares").select("file_id,class_id"),
+      es.from("es_folder_shares").select("folder_id,class_id"),
     ]);
-    const err = f.error ?? fi.error ?? c.error ?? sh.error;
+    const err = f.error ?? fi.error ?? c.error ?? sh.error ?? fs.error;
     if (err) setError(err.message);
     else {
       setFolders((f.data ?? []) as Folder[]);
@@ -49,6 +51,11 @@ export default function Library({ userId, pick }: { userId: string; pick?: PickM
         m.set(x.file_id, (m.get(x.file_id) ?? new Set<string>()).add(x.class_id));
       }
       setShares(m);
+      const fm = new Map<string, Set<string>>();
+      for (const x of (fs.data ?? []) as { folder_id: string; class_id: string }[]) {
+        fm.set(x.folder_id, (fm.get(x.folder_id) ?? new Set<string>()).add(x.class_id));
+      }
+      setFolderShares(fm);
     }
     setLoading(false);
   }, [es]);
@@ -108,6 +115,58 @@ export default function Library({ userId, pick }: { userId: string; pick?: PickM
     }
     return null;
   }
+  // Dossier (lui-même ou un parent) partagé avec la classe : renvoie l'id du dossier qui porte le partage
+  function sharedVia(folderId: string | null, classId: string): string | null {
+    let cur = folderId;
+    while (cur) {
+      if (folderShares.get(cur)?.has(classId)) return cur;
+      cur = folders.find((x) => x.id === cur)?.parent_id ?? null;
+    }
+    return null;
+  }
+
+  // Partage d'un dossier entier : les fichiers ajoutés plus tard sont visibles aussi
+  async function setFolderShare(folderId: string, classId: string, on: boolean): Promise<string | null> {
+    if (on) {
+      const { error } = await es.from("es_folder_shares").upsert({ folder_id: folderId, class_id: classId }, { onConflict: "folder_id,class_id", ignoreDuplicates: true });
+      return error?.message ?? null;
+    }
+    const { error } = await es.from("es_folder_shares").delete().eq("folder_id", folderId).eq("class_id", classId);
+    if (error) return error.message;
+    const ids = filesInTree(folderId).map((x) => x.id);
+    if (ids.length) {
+      const r = await es.from("es_file_shares").delete().eq("class_id", classId).in("file_id", ids);
+      if (r.error) return r.error.message;
+    }
+    return null;
+  }
+
+  async function shareFolderWith(folderId: string, cls: ClassRow) {
+    setError(null);
+    setNotice(null);
+    const on = sharedVia(folderId, cls.id) !== folderId;
+    const err = await setFolderShare(folderId, cls.id, on);
+    if (err) return setError(err);
+    setNotice(on ? `Dossier entier partagé avec ${cls.name} (les fichiers ajoutés plus tard seront visibles aussi).` : `Partage retiré pour ${cls.name}.`);
+    await load();
+  }
+
+  async function saveFolderShares(folderId: string, selected: Set<string>) {
+    setError(null);
+    for (const c of classes) {
+      const via = sharedVia(folderId, c.id);
+      if (selected.has(c.id) && !via) {
+        const err = await setFolderShare(folderId, c.id, true);
+        if (err) return setError(err);
+      } else if (!selected.has(c.id) && via === folderId) {
+        const err = await setFolderShare(folderId, c.id, false);
+        if (err) return setError(err);
+      }
+    }
+    setSharing(null);
+    await load();
+  }
+
   const allSharedWith = (fileIds: string[], classId: string) => fileIds.length > 0 && fileIds.every((id) => shares.get(id)?.has(classId));
 
   // Partage direct avec la classe du dossier (ou retrait si déjà partagé)
@@ -143,10 +202,11 @@ export default function Library({ userId, pick }: { userId: string; pick?: PickM
     await load();
   }
 
-  const sharedLabel = (fileId: string) => {
-    const set = shares.get(fileId);
-    if (!set || set.size === 0) return null;
-    return classes.filter((c) => set.has(c.id)).map((c) => c.name).join(", ");
+  const sharedLabel = (fileId: string, folderId: string | null) => {
+    const names = classes
+      .filter((c) => shares.get(fileId)?.has(c.id) || sharedVia(folderId, c.id))
+      .map((c) => c.name);
+    return names.length ? names.join(", ") : null;
   };
 
   async function newFolder() {
@@ -320,15 +380,19 @@ export default function Library({ userId, pick }: { userId: string; pick?: PickM
                 {(() => {
                   const ids = filesInTree(f.id).map((x) => x.id);
                   const cls = classOfFolder(f.id);
-                  return cls ? (
-                    <button className={allSharedWith(ids, cls.id) ? "" : "primary"} onClick={() => quickShare(ids, cls)} disabled={ids.length === 0}>
-                      {allSharedWith(ids, cls.id) ? `✓ Partagé avec ${cls.name} · retirer` : `Partager avec ${cls.name}`}
+                  if (!cls) {
+                    return <button onClick={() => setSharing({ title: `le dossier « ${f.name} »`, fileIds: ids, folderId: f.id })}>Partager le dossier</button>;
+                  }
+                  const via = sharedVia(f.id, cls.id);
+                  if (via && via !== f.id) {
+                    return <button disabled title="Un dossier parent est déjà partagé">✓ Inclus dans le dossier partagé</button>;
+                  }
+                  return (
+                    <button className={via ? "" : "primary"} onClick={() => shareFolderWith(f.id, cls)}>
+                      {via ? `✓ Dossier partagé avec ${cls.name} · retirer` : `Partager le dossier avec ${cls.name}`}
                     </button>
-                  ) : (
-                    <button onClick={() => setSharing({ title: `le dossier « ${f.name} »`, fileIds: ids })} disabled={ids.length === 0}>Partager</button>
                   );
-                })()}
-                <button onClick={() => setMoving({ type: "folder", id: f.id, name: f.name })}>Déplacer</button>
+                })()}ton onClick={() => setMoving({ type: "folder", id: f.id, name: f.name })}>Déplacer</button>
                 <button className="danger" onClick={() => removeFolder(f)}>Supprimer</button>
               </span>
               )}
@@ -348,7 +412,7 @@ export default function Library({ userId, pick }: { userId: string; pick?: PickM
               <button className="name" onClick={() => (pick ? pick.onToggle(f) : setPreview(f))} title={pick ? "Cocher / décocher" : "Ouvrir l'aperçu"}>
                 <span className="icon">{KIND_ICON[kindOf(f)]}</span>
                 <span className="text">{f.name}</span>
-                {sharedLabel(f.id) && <span className="badge shared" title={`Partagé avec : ${sharedLabel(f.id)}`}>👥 Partagé</span>}
+                {sharedLabel(f.id, f.folder_id) && <span className="badge shared" title={`Partagé avec : ${sharedLabel(f.id, f.folder_id)}`}>👥 Partagé</span>}
               </button>
               <span className="meta muted small">{formatSize(f.size)} · {formatDate(f.created_at)}</span>
               {pick ? (
@@ -361,6 +425,9 @@ export default function Library({ userId, pick }: { userId: string; pick?: PickM
                 <button onClick={() => downloadFile(f).then((m) => m && setError(m))}>Télécharger</button>
                 {(() => {
                   const cls = classOfFolder(f.folder_id);
+                  if (cls && sharedVia(f.folder_id, cls.id)) {
+                    return <button disabled title="Le dossier est partagé : tous ses fichiers le sont">✓ Partagé via le dossier</button>;
+                  }
                   return cls ? (
                     <button className={allSharedWith([f.id], cls.id) ? "" : "primary"} onClick={() => quickShare([f.id], cls)}>
                       {allSharedWith([f.id], cls.id) ? `✓ Partagé avec ${cls.name} · retirer` : `Partager avec ${cls.name}`}
@@ -384,7 +451,8 @@ export default function Library({ userId, pick }: { userId: string; pick?: PickM
           classes={classes}
           fileIds={sharing.fileIds}
           shares={shares}
-          onSave={(sel) => saveShares(sharing.fileIds, sel)}
+          initial={sharing.folderId ? new Set(classes.filter((c) => sharedVia(sharing.folderId!, c.id)).map((c) => c.id)) : undefined}
+          onSave={(sel) => (sharing.folderId ? saveFolderShares(sharing.folderId, sel) : saveShares(sharing.fileIds, sel))}
           onClose={() => setSharing(null)}
         />
       )}
@@ -415,6 +483,7 @@ function ShareDialog({
   classes,
   fileIds,
   shares,
+  initial,
   onSave,
   onClose,
 }: {
@@ -422,12 +491,13 @@ function ShareDialog({
   classes: ClassRow[];
   fileIds: string[];
   shares: Map<string, Set<string>>;
+  initial?: Set<string>;
   onSave: (selected: Set<string>) => void;
   onClose: () => void;
 }) {
   // une classe est cochée au départ si elle voit déjà tous les fichiers concernés
   const [selected, setSelected] = useState<Set<string>>(
-    () => new Set(classes.filter((c) => fileIds.length > 0 && fileIds.every((id) => shares.get(id)?.has(c.id))).map((c) => c.id))
+    () => initial ?? new Set(classes.filter((c) => fileIds.length > 0 && fileIds.every((id) => shares.get(id)?.has(c.id))).map((c) => c.id))
   );
   const [busy, setBusy] = useState(false);
 
@@ -457,7 +527,7 @@ function ShareDialog({
             </label>
           ))
         )}
-        <p className="muted small">Les classes cochées retrouvent le fichier dans leur onglet « Ressources ». Décocher une classe le retire pour elle.</p>
+        <p className="muted small">Les classes cochées retrouvent le fichier ou le dossier entier dans leur onglet « Ressources » (pour un dossier, les fichiers ajoutés plus tard y apparaissent aussi). Décocher une classe le retire pour elle.</p>
         <div className="dlg-actions">
           <button type="button" onClick={onClose}>Annuler</button>
           <button
