@@ -7,7 +7,10 @@ import { useDialog } from "../Dialogs";
 import EsPreview from "./EsPreview";
 
 // Bibliothèque du prof : un vrai petit drive avec dossiers
-export default function Library({ userId }: { userId: string }) {
+export type PickMode = { selected: Map<string, EsFile>; onToggle: (f: EsFile) => void; onSelectMany: (fs: EsFile[]) => void };
+
+// pick : mode « choisir des fichiers à joindre » (même affichage que l'onglet Ressources, avec des cases à cocher)
+export default function Library({ userId, pick }: { userId: string; pick?: PickMode }) {
   const es = getEs();
   const dialog = useDialog();
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -273,21 +276,43 @@ export default function Library({ userId }: { userId: string }) {
                 <span className="text">{f.name}</span>
               </button>
               <span className="meta muted small">Dossier</span>
+              {pick ? (
+                <span className="actions">
+                  <button onClick={() => pick.onSelectMany(filesInTree(f.id))} disabled={filesInTree(f.id).length === 0}>
+                    Tout sélectionner
+                  </button>
+                </span>
+              ) : (
               <span className="actions">
                 <button onClick={() => setSharing({ title: `le dossier « ${f.name} »`, fileIds: filesInTree(f.id).map((x) => x.id) })} disabled={filesInTree(f.id).length === 0}>Partager</button>
                 <button onClick={() => setMoving({ type: "folder", id: f.id, name: f.name })}>Déplacer</button>
                 <button className="danger" onClick={() => removeFolder(f)}>Supprimer</button>
               </span>
+              )}
             </li>
           ))}
           {here.map((f) => (
-            <li key={f.id} className={dragItem?.id === f.id ? "dragging" : ""} {...dragProps("file", f.id)}>
-              <button className="name" onClick={() => setPreview(f)} title="Ouvrir l'aperçu">
+            <li key={f.id} className={`${dragItem?.id === f.id ? "dragging" : ""}${pick?.selected.has(f.id) ? " on" : ""}`} {...dragProps("file", f.id)}>
+              {pick && (
+                <input
+                  type="checkbox"
+                  className="pick-check"
+                  checked={pick.selected.has(f.id)}
+                  onChange={() => pick.onToggle(f)}
+                  aria-label={`Joindre ${f.name}`}
+                />
+              )}
+              <button className="name" onClick={() => (pick ? pick.onToggle(f) : setPreview(f))} title={pick ? "Cocher / décocher" : "Ouvrir l'aperçu"}>
                 <span className="icon">{KIND_ICON[kindOf(f)]}</span>
                 <span className="text">{f.name}</span>
                 {sharedLabel(f.id) && <span className="badge shared" title={`Partagé avec : ${sharedLabel(f.id)}`}>👥 Partagé</span>}
               </button>
               <span className="meta muted small">{formatSize(f.size)} · {formatDate(f.created_at)}</span>
+              {pick ? (
+                <span className="actions">
+                  <button onClick={() => setPreview(f)}>Aperçu</button>
+                </span>
+              ) : (
               <span className="actions">
                 <button onClick={() => setPreview(f)}>Aperçu</button>
                 <button onClick={() => downloadFile(f).then((m) => m && setError(m))}>Télécharger</button>
@@ -295,6 +320,7 @@ export default function Library({ userId }: { userId: string }) {
                 <button onClick={() => setMoving({ type: "file", id: f.id, name: f.name })}>Déplacer</button>
                 <button className="danger" onClick={() => removeFile(f)}>Supprimer</button>
               </span>
+              )}
             </li>
           ))}
         </ul>
