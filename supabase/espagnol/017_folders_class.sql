@@ -1,0 +1,1 @@
+-- Dossier de classe (appliqué via apply_migration es_folders_class): es_folders.class_id, lié par nom aux classes existantes

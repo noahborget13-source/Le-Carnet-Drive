@@ -23,6 +23,7 @@ export default function Library({ userId, pick }: { userId: string; pick?: PickM
   const [query, setQuery] = useState("");
   const [preview, setPreview] = useState<EsFile | null>(null);
   const [classes, setClasses] = useState<ClassRow[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
   const [shares, setShares] = useState<Map<string, Set<string>>>(new Map());
   const [sharing, setSharing] = useState<{ title: string; fileIds: string[] } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -32,7 +33,7 @@ export default function Library({ userId, pick }: { userId: string; pick?: PickM
 
   const load = useCallback(async () => {
     const [f, fi, c, sh] = await Promise.all([
-      es.from("es_folders").select("id,parent_id,name").order("name"),
+      es.from("es_folders").select("id,parent_id,name,class_id").order("name"),
       es.from("es_files").select("*").order("created_at", { ascending: false }),
       es.from("es_classes").select("id,name,code,created_at").order("created_at"),
       es.from("es_file_shares").select("file_id,class_id"),
@@ -94,6 +95,36 @@ export default function Library({ userId, pick }: { userId: string; pick?: PickM
       }
     }
     return files.filter((x) => x.folder_id && ids.has(x.folder_id));
+  }
+
+  // Dossier de classe : la classe liée au dossier (ou à l'un de ses parents)
+  function classOfFolder(id: string | null): ClassRow | null {
+    let cur = id;
+    while (cur) {
+      const f = folders.find((x) => x.id === cur);
+      if (!f) return null;
+      if (f.class_id) return classes.find((c) => c.id === f.class_id) ?? null;
+      cur = f.parent_id;
+    }
+    return null;
+  }
+  const allSharedWith = (fileIds: string[], classId: string) => fileIds.length > 0 && fileIds.every((id) => shares.get(id)?.has(classId));
+
+  // Partage direct avec la classe du dossier (ou retrait si déjà partagé)
+  async function quickShare(fileIds: string[], cls: ClassRow) {
+    setError(null);
+    setNotice(null);
+    if (allSharedWith(fileIds, cls.id)) {
+      const { error } = await es.from("es_file_shares").delete().eq("class_id", cls.id).in("file_id", fileIds);
+      if (error) return setError(error.message);
+      setNotice(`Partage retiré pour ${cls.name}.`);
+    } else {
+      const rows = fileIds.map((fid) => ({ file_id: fid, class_id: cls.id }));
+      const { error } = await es.from("es_file_shares").upsert(rows, { onConflict: "file_id,class_id", ignoreDuplicates: true });
+      if (error) return setError(error.message);
+      setNotice(`${fileIds.length} fichier${fileIds.length > 1 ? "s" : ""} partagé${fileIds.length > 1 ? "s" : ""} avec ${cls.name}.`);
+    }
+    await load();
   }
 
   async function saveShares(fileIds: string[], selected: Set<string>) {
@@ -238,6 +269,7 @@ export default function Library({ userId, pick }: { userId: string; pick?: PickM
       </div>
 
       {error && <p className="error">{error}</p>}
+      {notice && <p className="info">{notice}</p>}
 
       <div className="toolbar">
         <input type="search" placeholder="Rechercher…" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -274,6 +306,7 @@ export default function Library({ userId, pick }: { userId: string; pick?: PickM
               <button className="name" onClick={() => { setCurrent(f.id); setQuery(""); }}>
                 <span className="icon">📁</span>
                 <span className="text">{f.name}</span>
+                {f.class_id && <span className="badge shared" title="Dossier de classe : « Partager » le partage directement">👥 Classe</span>}
               </button>
               <span className="meta muted small">Dossier</span>
               {pick ? (
@@ -284,7 +317,17 @@ export default function Library({ userId, pick }: { userId: string; pick?: PickM
                 </span>
               ) : (
               <span className="actions">
-                <button onClick={() => setSharing({ title: `le dossier « ${f.name} »`, fileIds: filesInTree(f.id).map((x) => x.id) })} disabled={filesInTree(f.id).length === 0}>Partager</button>
+                {(() => {
+                  const ids = filesInTree(f.id).map((x) => x.id);
+                  const cls = classOfFolder(f.id);
+                  return cls ? (
+                    <button className={allSharedWith(ids, cls.id) ? "" : "primary"} onClick={() => quickShare(ids, cls)} disabled={ids.length === 0}>
+                      {allSharedWith(ids, cls.id) ? `✓ Partagé avec ${cls.name} · retirer` : `Partager avec ${cls.name}`}
+                    </button>
+                  ) : (
+                    <button onClick={() => setSharing({ title: `le dossier « ${f.name} »`, fileIds: ids })} disabled={ids.length === 0}>Partager</button>
+                  );
+                })()}
                 <button onClick={() => setMoving({ type: "folder", id: f.id, name: f.name })}>Déplacer</button>
                 <button className="danger" onClick={() => removeFolder(f)}>Supprimer</button>
               </span>
@@ -316,7 +359,16 @@ export default function Library({ userId, pick }: { userId: string; pick?: PickM
               <span className="actions">
                 <button onClick={() => setPreview(f)}>Aperçu</button>
                 <button onClick={() => downloadFile(f).then((m) => m && setError(m))}>Télécharger</button>
-                <button onClick={() => setSharing({ title: `« ${f.name} »`, fileIds: [f.id] })}>Partager</button>
+                {(() => {
+                  const cls = classOfFolder(f.folder_id);
+                  return cls ? (
+                    <button className={allSharedWith([f.id], cls.id) ? "" : "primary"} onClick={() => quickShare([f.id], cls)}>
+                      {allSharedWith([f.id], cls.id) ? `✓ Partagé avec ${cls.name} · retirer` : `Partager avec ${cls.name}`}
+                    </button>
+                  ) : (
+                    <button onClick={() => setSharing({ title: `« ${f.name} »`, fileIds: [f.id] })}>Partager</button>
+                  );
+                })()}
                 <button onClick={() => setMoving({ type: "file", id: f.id, name: f.name })}>Déplacer</button>
                 <button className="danger" onClick={() => removeFile(f)}>Supprimer</button>
               </span>

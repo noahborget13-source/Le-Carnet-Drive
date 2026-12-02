@@ -42,6 +42,7 @@ export type Folder = {
   id: string;
   parent_id: string | null;
   name: string;
+  class_id?: string | null; // dossier d'une classe : « Partager » y partage directement
 };
 
 export type EsFile = {

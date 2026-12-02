@@ -87,6 +87,11 @@ export default function Teacher({ profile, onSignOut }: { profile: Profile; onSi
     if (!name) return;
     const { data, error } = await es.from("es_classes").insert({ name }).select("id").single();
     if (error) return setError(error.message);
+    // chaque classe a son dossier dans les Ressources
+    if (data) {
+      const f = await es.from("es_folders").insert({ name, parent_id: null, class_id: data.id });
+      if (f.error) setError(f.error.message);
+    }
     await load();
     if (data) setSelected(data.id);
   }
