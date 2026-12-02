@@ -827,3 +827,7 @@ button.danger-solid{background:#d23f45;border-color:#d23f45;color:#fff}
 .login-summary p{margin:0}
 .login-bar{height:8px;border-radius:4px;background:rgba(229,72,77,.25);overflow:hidden}
 .login-bar span{display:block;height:100%;background:#2fb36d;border-radius:4px;transition:width .3s}
+
+/* Code perso élève */
+.code-hint{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;margin-bottom:12px;border:1px solid var(--border);border-radius:12px;background:var(--panel)}
+.code-hint span{flex:1;min-width:200px;font-size:.92rem}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { formatCode, getEs, normalizeCode, studentEmail } from "@/lib/espagnol";
+import { getEs, normalizeCode, studentEmail } from "@/lib/espagnol";
 import NotebookMark from "../NotebookMark";
 
 type Mode = "code" | "teacher-login" | "teacher-signup";
@@ -72,7 +72,7 @@ export default function EsAuth() {
         <h1>Cours d&apos;espagnol</h1>
         <p className="muted">
           {isCode
-            ? "Entre le code que ton professeur t'a donné."
+            ? "Entre ton code (celui de ton professeur, ou ton code perso)."
             : mode === "teacher-login"
               ? "Espace professeur : connecte-toi avec ton email."
               : "Espace professeur : crée ton compte (avec l'adresse enregistrée pour le professeur)."}
@@ -89,10 +89,10 @@ export default function EsAuth() {
               autoComplete="off"
               autoCapitalize="characters"
               spellCheck={false}
-              placeholder="XXXX-XXXX"
-              maxLength={9}
+              placeholder="Ton code"
+              maxLength={24}
               value={code}
-              onChange={(e) => setCode(formatCode(normalizeCode(e.target.value).slice(0, 8)))}
+              onChange={(e) => setCode(e.target.value)}
             />
           </label>
         ) : (
@@ -123,7 +123,7 @@ export default function EsAuth() {
 
         {error && <p className="error">{error}</p>}
         {info && <p className="info">{info}</p>}
-        <button className="primary" disabled={busy || (isCode && normalizeCode(code).length !== 8)}>
+        <button className="primary" disabled={busy || (isCode && normalizeCode(code).length < 6)}>
           {busy ? "…" : isCode ? "Entrer" : mode === "teacher-login" ? "Se connecter" : "Créer mon compte"}
         </button>
 

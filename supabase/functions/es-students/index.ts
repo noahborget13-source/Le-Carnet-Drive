@@ -1,5 +1,6 @@
 // Fonction Edge « es-students » : le prof crée / régénère / supprime des comptes élèves.
 // Un élève se connecte avec son seul code : e-mail technique {code}@eleve.local + mot de passe = code.
+// Il peut remplacer son code par un code perso (action « set_code », réservée à l'élève lui-même).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const cors = {
@@ -35,9 +36,28 @@ Deno.serve(async (req) => {
     const { data: u } = await caller.auth.getUser();
     if (!u.user) return json({ error: "Non connecté" }, 401);
     const { data: prof } = await caller.from("es_profiles").select("role").eq("id", u.user.id).maybeSingle();
-    if (prof?.role !== "teacher") return json({ error: "Réservé au professeur" }, 403);
-
     const body = await req.json();
+
+    // L'élève choisit son propre code (lettres/chiffres, 6 à 20 caractères)
+    if (body.action === "set_code") {
+      if (prof?.role !== "student") return json({ error: "Réservé aux élèves" }, 403);
+      const code = String(body.code ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+      if (code.length < 6 || code.length > 20) return json({ error: "Ton code doit faire entre 6 et 20 lettres ou chiffres." }, 400);
+      if (/^(.)\1+$/.test(code)) return json({ error: "Ce code est trop facile à deviner, choisis-en un autre." }, 400);
+      const { data: cur } = await admin.from("es_student_codes").select("code").eq("user_id", u.user.id).maybeSingle();
+      if (!cur) return json({ error: "Compte élève introuvable" }, 404);
+      if (cur.code === code) return json({ ok: true, code });
+      const { error } = await admin.auth.admin.updateUserById(u.user.id, { email: emailOf(code), password: code });
+      if (error) {
+        const taken = /already|registered|exists/i.test(error.message);
+        return json({ error: taken ? "Ce code est déjà pris, choisis-en un autre." : error.message }, taken ? 409 : 400);
+      }
+      const r = await admin.from("es_student_codes").update({ code, personal: true }).eq("user_id", u.user.id);
+      if (r.error) return json({ error: r.error.message }, 500);
+      return json({ ok: true, code });
+    }
+
+    if (prof?.role !== "teacher") return json({ error: "Réservé au professeur" }, 403);
 
     // Le prof ne peut agir que sur les élèves de ses propres classes (RLS appliquée avec son jeton)
     async function ownsStudent(id: string): Promise<boolean> {
@@ -94,7 +114,7 @@ Deno.serve(async (req) => {
         const code = genCode();
         const { error } = await admin.auth.admin.updateUserById(id, { email: emailOf(code), password: code });
         if (error) continue;
-        const r = await admin.from("es_student_codes").update({ code }).eq("user_id", id);
+        const r = await admin.from("es_student_codes").update({ code, personal: false }).eq("user_id", id);
         if (r.error) return json({ error: r.error.message }, 500);
         return json({ code });
       }

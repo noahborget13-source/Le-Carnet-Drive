@@ -10,11 +10,12 @@ type Props = {
   members: string[];
   profiles: Map<string, Profile>;
   codes: Map<string, string>;
+  personalIds?: Set<string>;
   onChanged: () => void;
 };
 
 // Gestion des élèves d'une classe : création de comptes (un code par élève), codes, suppression
-export default function StudentsPanel({ classId, className, members, profiles, codes, onChanged }: Props) {
+export default function StudentsPanel({ classId, className, members, profiles, codes, personalIds, onChanged }: Props) {
   const dialog = useDialog();
   const [names, setNames] = useState("");
   const [busy, setBusy] = useState(false);
@@ -144,7 +145,7 @@ export default function StudentsPanel({ classId, className, members, profiles, c
                   />
                   {r.name}
                 </span>
-                <span className="code">{formatCode(r.code)}</span>
+                <span className="code">{formatCode(r.code)}{personalIds?.has(r.id) && <span className="badge" title="L'élève a choisi son propre code"> code perso</span>}</span>
                 <span className="actions">
                   <button onClick={() => navigator.clipboard?.writeText(formatCode(r.code))}>Copier</button>
                   <button onClick={() => regenerate(r.id, r.name)}>Nouveau code</button>

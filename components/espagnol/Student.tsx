@@ -1,5 +1,6 @@
 "use client";
 
+import PersonalCode, { usePersonalFlag } from "./PersonalCode";
 import { useDialog } from "../Dialogs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -37,6 +38,9 @@ const NAV: { id: StudentTab; label: string; title: string }[] = [
 ];
 
 export default function Student({ userId, name, onSignOut }: { userId: string; name: string; onSignOut: () => void }) {
+  const [personal, reloadPersonal] = usePersonalFlag(userId);
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [hideHint, setHideHint] = useState(false);
   const es = getEs();
   const [classes, setClasses] = useState<ClassRow[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -78,6 +82,7 @@ export default function Student({ userId, name, onSignOut }: { userId: string; n
           <div className="pn-school">COURS D&apos;ESPAGNOL</div>
           <div className="pn-who">
             Espace Élèves - {name.toUpperCase()}
+            <button className="pn-power" onClick={() => setCodeOpen(true)} title="Mon code de connexion" aria-label="Mon code de connexion">🔑</button>
             <button className="pn-power" onClick={onSignOut} title="Déconnexion" aria-label="Déconnexion">⏻</button>
           </div>
         </div>
@@ -92,6 +97,13 @@ export default function Student({ userId, name, onSignOut }: { userId: string; n
         <span className="pn-date">{dateLabel}</span>
       </nav>
       <main className="pn-page">
+        {personal === false && !hideHint && (
+          <div className="code-hint">
+            <span>🔑 Marre de taper ton code ? Choisis un code perso (ta date de naissance par exemple).</span>
+            <button className="primary" onClick={() => setCodeOpen(true)}>Choisir</button>
+            <button onClick={() => setHideHint(true)} aria-label="Masquer">✕</button>
+          </div>
+        )}
         <h1 className="pn-title">{title}</h1>
         {error && <p className="error">{error}</p>}
         {loading ? (
@@ -123,6 +135,7 @@ export default function Student({ userId, name, onSignOut }: { userId: string; n
           </>
         )}
       </main>
+      {codeOpen && <PersonalCode userId={userId} onClose={() => setCodeOpen(false)} onDone={reloadPersonal} />}
     </div>
   );
 }

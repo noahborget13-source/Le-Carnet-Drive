@@ -51,6 +51,7 @@ export default function TeacherClass({ userId, cls, profiles, onDeleted, onProfi
   const [subs, setSubs] = useState<Submission[]>([]);
   const [members, setMembers] = useState<string[]>([]);
   const [codes, setCodes] = useState<Map<string, string>>(new Map());
+  const [personalIds, setPersonalIds] = useState<Set<string>>(new Set());
   const [doneRows, setDoneRows] = useState<{ post_id: string; student_id: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +64,7 @@ export default function TeacherClass({ userId, cls, profiles, onDeleted, onProfi
         .select(POST_SELECT)
         .eq("class_id", cls.id),
       es.from("es_members").select("student_id").eq("class_id", cls.id),
-      es.from("es_student_codes").select("user_id,code"),
+      es.from("es_student_codes").select("user_id,code,personal"),
     ]);
     if (p.error) setError(p.error.message);
     else if (m.error) setError(m.error.message);
@@ -77,6 +78,7 @@ export default function TeacherClass({ userId, cls, profiles, onDeleted, onProfi
         if (d.error) setError(d.error.message);
         else setDoneRows((d.data ?? []) as { post_id: string; student_id: string }[]);
       } else setDoneRows([]);
+      setPersonalIds(new Set(((k.data ?? []) as { user_id: string; personal: boolean }[]).filter((x) => x.personal).map((x) => x.user_id)));
       setCodes(new Map(((k.data ?? []) as { user_id: string; code: string }[]).map((x): [string, string] => [x.user_id, x.code])));
       setMembers((m.data ?? []).map((x: { student_id: string }) => x.student_id));
       const ids = list.filter(usesSubs).map((x) => x.id);
@@ -144,6 +146,7 @@ export default function TeacherClass({ userId, cls, profiles, onDeleted, onProfi
           members={members}
           profiles={profiles}
           codes={codes}
+          personalIds={personalIds}
           onChanged={onStudentsChanged}
         />
       ) : (
