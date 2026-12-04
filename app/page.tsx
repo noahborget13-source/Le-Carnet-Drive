@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { getSupabase } from "@/lib/supabase";
 import { fetchMaintenance, type Maintenance as MaintenanceInfo } from "@/lib/maintenance";
+import { clearSession, loadSession, me, type Session } from "@/lib/coffre";
+import CoffreApp from "@/components/coffre/CoffreApp";
 import AuthForm from "@/components/AuthForm";
 import Drive from "@/components/Drive";
 import Maintenance from "@/components/Maintenance";
@@ -13,6 +15,7 @@ export default function Page() {
   const [ready, setReady] = useState(false);
   const [maintenance, setMaintenance] = useState<MaintenanceInfo | null>(null);
   const [checked, setChecked] = useState(false);
+  const [vault, setVault] = useState<Session | null>(null);
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
 
   const checkMaintenance = useCallback(async () => {
@@ -20,6 +23,16 @@ export default function Page() {
     setMaintenance(m);
     setCheckedAt(new Date());
     setChecked(true);
+  }, []);
+
+  // Reprend une session du coffre encore valide (même onglet)
+  useEffect(() => {
+    const saved = loadSession();
+    if (!saved) return;
+    me(saved.token).then((r) => {
+      if (r.ok) setVault({ token: saved.token, role: r.role, base_id: r.base_id });
+      else if (r.status === 401) clearSession();
+    });
   }, []);
 
   useEffect(() => {
@@ -56,6 +69,17 @@ export default function Page() {
 
   if (!ready || !checked) return <main className="center muted">Chargement…</main>;
   if (maintenance) return <Maintenance info={maintenance} checkedAt={checkedAt} onRetry={checkMaintenance} />;
-  if (!user) return <AuthForm />;
+  if (vault) {
+    return (
+      <CoffreApp
+        session={vault}
+        onExit={() => {
+          clearSession();
+          setVault(null);
+        }}
+      />
+    );
+  }
+  if (!user) return <AuthForm onUnlock={setVault} />;
   return <Drive user={user} />;
 }

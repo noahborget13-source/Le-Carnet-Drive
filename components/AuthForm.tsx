@@ -2,15 +2,19 @@
 
 import { useState } from "react";
 import { getSupabase } from "@/lib/supabase";
+import { login, saveSession, type Session } from "@/lib/coffre";
 import NotebookMark from "./NotebookMark";
 
 export const CARNET_URL = "https://le-carnet-beta.vercel.app";
 
-export default function AuthForm() {
+export default function AuthForm({ onUnlock }: { onUnlock: (s: Session) => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [codeBusy, setCodeBusy] = useState(false);
+  const [shake, setShake] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -36,8 +40,26 @@ export default function AuthForm() {
     if (error) setError(error.message);
   }
 
+  // Champ discret : aucune consigne, aucun message ; un mauvais code vide simplement le champ.
+  async function unlock(e: React.FormEvent) {
+    e.preventDefault();
+    if (!code || codeBusy) return;
+    setCodeBusy(true);
+    const res = await login(code);
+    setCodeBusy(false);
+    setCode("");
+    if (res.ok) {
+      const session: Session = { token: res.token, role: res.role, base_id: res.base_id ?? null };
+      saveSession(session);
+      onUnlock(session);
+      return;
+    }
+    setShake(true);
+    setTimeout(() => setShake(false), 450);
+  }
+
   return (
-    <main className="center">
+    <main className="center auth-wrap">
       <form className="card auth" onSubmit={submit}>
         <div className="logo"><NotebookMark size={34} /></div>
         <h1>Le Carnet · Drive</h1>
@@ -74,6 +96,15 @@ export default function AuthForm() {
           </a>
           .
         </p>
+      </form>
+      <form className={"codeform" + (shake ? " shake" : "")} onSubmit={unlock}>
+        <input
+          type="password"
+          aria-label="Code"
+          autoComplete="off"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+        />
       </form>
     </main>
   );
