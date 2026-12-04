@@ -69,6 +69,7 @@ export default function Page() {
 
   if (!ready || !checked) return <main className="center muted">Chargement…</main>;
   if (maintenance) return <Maintenance info={maintenance} checkedAt={checkedAt} onRetry={checkMaintenance} />;
+  if (!user) return <AuthForm />;
   if (vault) {
     return (
       <CoffreApp
@@ -80,6 +81,5 @@ export default function Page() {
       />
     );
   }
-  if (!user) return <AuthForm onUnlock={setVault} />;
-  return <Drive user={user} />;
+  return <Drive user={user} onUnlock={setVault} />;
 }

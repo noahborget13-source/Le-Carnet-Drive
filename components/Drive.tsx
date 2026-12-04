@@ -9,10 +9,12 @@ import Preview from "./Preview";
 import NotebookMark from "./NotebookMark";
 import MaintenanceBanner from "./MaintenanceBanner";
 import { CARNET_URL } from "./AuthForm";
+import CodeField from "./coffre/CodeField";
+import type { Session } from "@/lib/coffre";
 
 const MAX_SIZE = 50 * 1024 * 1024; // 50 Mo, aligné sur la limite du bucket
 
-export default function Drive({ user }: { user: User }) {
+export default function Drive({ user, onUnlock }: { user: User; onUnlock: (s: Session) => void }) {
   const dialog = useDialog();
   const supabase = getSupabase();
   const [files, setFiles] = useState<FileRow[]>([]);
@@ -175,6 +177,8 @@ export default function Drive({ user }: { user: User }) {
       )}
 
       {preview && <Preview file={preview} onClose={() => setPreview(null)} onDownload={download} />}
+
+      <CodeField onUnlock={onUnlock} />
     </main>
   );
 }

@@ -848,7 +848,7 @@ button.danger-solid{background:#d23f45;border-color:#d23f45;color:#fff}
 
 /* ---- Coffre (console façon SAP) ---- */
 .auth-wrap { flex-direction: column; gap: 22px; align-content: center; }
-.codeform { width: 100%; max-width: 400px; display: flex; justify-content: center; }
+.codeform { width: 100%; display: flex; justify-content: center; margin-top: 40px; }
 .codeform input { width: 90px; text-align: center; background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 6px 8px; color: var(--text-dimmer); opacity: 0.35; transition: opacity 0.2s, border-color 0.2s; }
 .codeform input:hover, .codeform input:focus { opacity: 1; border-color: var(--border-soft); background: var(--panel); }
 .shake { animation: shake 0.4s; }
