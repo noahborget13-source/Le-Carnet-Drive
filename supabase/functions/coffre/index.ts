@@ -91,8 +91,19 @@ async function handle(action: string, body: Record<string, any>, req: Request) {
   const requireAdmin = () => {
     if (!isAdmin) throw new HttpError("Accès refusé", 403);
   };
-  const scoped = (baseId: string) => {
-    if (!isAdmin && baseId !== s.base_id) throw new HttpError("Accès refusé", 403);
+  // Un visiteur accède à sa base et à ses sous-bases (tant qu'aucune base du chemin n'est verrouillée).
+  const scoped = async (baseId: string) => {
+    if (isAdmin) return;
+    const { data, error } = await db.from("coffre_bases").select("id, parent_id, status");
+    if (error) throw error;
+    const byId = new Map((data ?? []).map((b: any) => [b.id, b]));
+    let cur: any = byId.get(baseId);
+    for (let i = 0; cur && i < 50; i++) {
+      if (cur.status === "verrouillé") break;
+      if (cur.id === s.base_id) return;
+      cur = cur.parent_id ? byId.get(cur.parent_id) : null;
+    }
+    throw new HttpError("Accès refusé", 403);
   };
 
   switch (action) {
@@ -121,17 +132,26 @@ async function handle(action: string, body: Record<string, any>, req: Request) {
     case "get_base": {
       let id = String(body.id ?? "");
       if (!id && body.code) {
-        requireAdmin();
         const wanted = String(body.code).trim().toLowerCase();
-        const { data, error } = await db.from("coffre_bases").select("id, code");
+        const { data, error } = await db.from("coffre_bases").select("id, code, parent_id");
         if (error) throw error;
-        const hit = (data ?? []).find((b: any) => String(b.code).toLowerCase() === wanted);
-        if (!hit) throw new HttpError("Base introuvable", 404);
-        id = hit.id;
+        if (body.within) {
+          // Sous-base directe de la base courante, désignée par son code
+          const within = String(body.within);
+          await scoped(within);
+          const hit = (data ?? []).find((b: any) => b.parent_id === within && String(b.code).toLowerCase() === wanted);
+          if (!hit) throw new HttpError("Aucune sous-base ne correspond à ce code.", 404);
+          id = hit.id;
+        } else {
+          requireAdmin();
+          const hit = (data ?? []).find((b: any) => String(b.code).toLowerCase() === wanted);
+          if (!hit) throw new HttpError("Base introuvable", 404);
+          id = hit.id;
+        }
       }
-      if (!isAdmin) id = s.base_id;
+      if (!id && !isAdmin) id = s.base_id;
       if (!id) throw new HttpError("Base introuvable", 404);
-      scoped(id);
+      await scoped(id);
       const base = await getBase(id);
       if (!isAdmin && base.status === "verrouillé") throw new HttpError("Accès refusé", 403);
       const { data: files, error } = await db
@@ -140,7 +160,32 @@ async function handle(action: string, body: Record<string, any>, req: Request) {
         .eq("base_id", id)
         .order("created_at", { ascending: false });
       if (error) throw error;
-      return { ok: true, base, files: files ?? [] };
+      const { data: kids, error: kErr } = await db
+        .from("coffre_bases")
+        .select("*, coffre_fichiers(count)")
+        .eq("parent_id", id)
+        .order("name", { ascending: true });
+      if (kErr) throw kErr;
+      const children = (kids ?? []).map((r: any) => {
+        const { coffre_fichiers, ...rest } = r;
+        return { ...rest, file_count: coffre_fichiers?.[0]?.count ?? 0 };
+      });
+      let parent: { id: string; name: string; code?: string } | null = null;
+      if (base.parent_id && (isAdmin || base.id !== s.base_id)) {
+        const par = await getBase(base.parent_id);
+        parent = isAdmin ? { id: par.id, name: par.name, code: par.code } : { id: par.id, name: par.name };
+      }
+      // Un visiteur ne voit ni les noms ni les codes des sous-bases : il doit connaître le code pour y entrer.
+      return isAdmin
+        ? { ok: true, base, files: files ?? [], children, child_count: children.length, parent }
+        : {
+            ok: true,
+            base,
+            files: files ?? [],
+            children: [],
+            child_count: children.filter((c: any) => c.status !== "verrouillé").length,
+            parent,
+          };
     }
 
     case "save_base": {
@@ -161,6 +206,27 @@ async function handle(action: string, body: Record<string, any>, req: Request) {
       if (reserved) throw new HttpError("Ce code n'est pas utilisable.");
 
       const id = String(body.id ?? "");
+
+      // Base parente (sous-base) : doit exister et ne pas créer de boucle
+      const hasParent = body.parent_id !== undefined;
+      const parentId = hasParent ? orNull(body.parent_id, 64) : null;
+      let parentName = "";
+      if (parentId) {
+        const par = await getBase(parentId);
+        parentName = par.name;
+        if (id) {
+          const { data: all, error: aErr } = await db.from("coffre_bases").select("id, parent_id");
+          if (aErr) throw aErr;
+          const byId = new Map((all ?? []).map((b: any) => [b.id, b.parent_id]));
+          let cur: string | null = parentId;
+          for (let i = 0; cur && i < 50; i++) {
+            if (cur === id) throw new HttpError("Une base ne peut pas être sous-base d'elle-même ni de l'une de ses sous-bases.");
+            cur = (byId.get(cur) as string | null | undefined) ?? null;
+          }
+        }
+      }
+      const rowFull: Record<string, unknown> = hasParent ? { ...row, parent_id: parentId } : { ...row };
+
       if (id) {
         const old = await getBase(id);
         const labels: Record<string, string> = {
@@ -171,13 +237,14 @@ async function handle(action: string, body: Record<string, any>, req: Request) {
           owner: "propriétaire",
           status: "statut",
           info: "infos complémentaires",
+          parent_id: "base parente",
         };
-        const changed = (Object.keys(labels) as (keyof typeof row)[])
-          .filter((k) => JSON.stringify((old as any)[k] ?? null) !== JSON.stringify(row[k] ?? null))
-          .map((k) => labels[k as string]);
+        const changed = Object.keys(labels)
+          .filter((k) => k in rowFull && JSON.stringify((old as any)[k] ?? null) !== JSON.stringify(rowFull[k] ?? null))
+          .map((k) => labels[k]);
         const { data, error } = await db
           .from("coffre_bases")
-          .update({ ...row, updated_at: new Date().toISOString() })
+          .update({ ...rowFull, updated_at: new Date().toISOString() })
           .eq("id", id)
           .select("*")
           .single();
@@ -189,12 +256,12 @@ async function handle(action: string, body: Record<string, any>, req: Request) {
         return { ok: true, base: data };
       }
 
-      const { data, error } = await db.from("coffre_bases").insert(row).select("*").single();
+      const { data, error } = await db.from("coffre_bases").insert(rowFull).select("*").single();
       if (error) {
         if ((error as any).code === "23505") throw new HttpError("Ce code est déjà utilisé par une autre base.");
         throw error;
       }
-      await journal(actor, "création", data.id, `Base « ${row.name} » créée`);
+      await journal(actor, "création", data.id, parentId ? `Sous-base « ${row.name} » créée (dans « ${parentName} »)` : `Base « ${row.name} » créée`);
       return { ok: true, base: data };
     }
 
@@ -202,6 +269,12 @@ async function handle(action: string, body: Record<string, any>, req: Request) {
       requireAdmin();
       const id = String(body.id ?? "");
       const base = await getBase(id);
+      const { count: childCount, error: cErr } = await db
+        .from("coffre_bases")
+        .select("id", { count: "exact", head: true })
+        .eq("parent_id", id);
+      if (cErr) throw cErr;
+      if (childCount) throw new HttpError("Cette base contient des sous-bases : supprime-les d'abord.");
       const { data: files } = await db.from("coffre_fichiers").select("path").eq("base_id", id);
       const paths = (files ?? []).map((f: any) => f.path);
       if (paths.length) await db.storage.from(BUCKET).remove(paths);
@@ -285,11 +358,7 @@ async function handle(action: string, body: Record<string, any>, req: Request) {
 
     case "file_url": {
       const file = await getFile(String(body.id ?? ""));
-      scoped(file.base_id);
-      if (!isAdmin) {
-        const base = await getBase(file.base_id);
-        if (base.status === "verrouillé") throw new HttpError("Accès refusé", 403);
-      }
+      await scoped(file.base_id);
       const download = body.download === true;
       const { data, error } = await db.storage
         .from(BUCKET)

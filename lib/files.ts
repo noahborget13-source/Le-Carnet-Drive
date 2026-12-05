@@ -1,6 +1,6 @@
 import type { FileRow } from "./supabase";
 
-export type Kind = "image" | "pdf" | "video" | "audio" | "text" | "other";
+export type Kind = "image" | "pdf" | "video" | "audio" | "text" | "word" | "other";
 
 const TEXT_EXT = new Set([
   "txt", "md", "csv", "json", "log", "xml", "yml", "yaml", "js", "ts", "tsx",
@@ -12,6 +12,7 @@ export function kindOf(f: Pick<FileRow, "name" | "mime_type">): Kind {
   const ext = f.name.split(".").pop()?.toLowerCase() ?? "";
   if (mime.startsWith("image/")) return "image";
   if (mime === "application/pdf" || ext === "pdf") return "pdf";
+  if (ext === "docx" || mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") return "word";
   if (mime.startsWith("video/")) return "video";
   if (mime.startsWith("audio/")) return "audio";
   if (mime.startsWith("text/") || mime === "application/json" || TEXT_EXT.has(ext)) return "text";
@@ -24,6 +25,7 @@ export const KIND_ICON: Record<Kind, string> = {
   video: "🎬",
   audio: "🎵",
   text: "📄",
+  word: "📘",
   other: "📦",
 };
 

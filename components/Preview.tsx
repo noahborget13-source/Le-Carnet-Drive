@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { BUCKET, getSupabase, type FileRow } from "@/lib/supabase";
 import { kindOf } from "@/lib/files";
+import DocxView from "@/components/DocxView";
 
 type Props = {
   file: FileRow;
@@ -72,6 +73,7 @@ export default function Preview({ file, onClose, onDownload }: Props) {
           {url && kind === "pdf" && <iframe src={url} title={file.name} />}
           {url && kind === "video" && <video src={url} controls />}
           {url && kind === "audio" && <audio src={url} controls />}
+          {url && kind === "word" && <DocxView url={url} />}
           {url && kind === "text" && (text === null ? <p className="muted">Chargement…</p> : <pre>{text}</pre>)}
         </div>
       </div>

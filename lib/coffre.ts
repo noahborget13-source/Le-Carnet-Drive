@@ -19,6 +19,7 @@ export type Base = {
   owner: string | null;
   status: BaseStatus;
   info: InfoItem[];
+  parent_id: string | null;
   created_at: string;
   updated_at: string;
   file_count?: number;
@@ -57,6 +58,7 @@ export type BaseForm = {
   owner: string;
   status: BaseStatus;
   info: InfoItem[];
+  parent_id: string | null;
 };
 
 type Failure = { ok: false; error: string; locked?: boolean; status: number };
@@ -108,8 +110,10 @@ export async function login(code: string): Promise<Result<{ role: "admin" | "vie
 export const me = (token: string) => call<{ role: "admin" | "viewer"; base_id: string | null }>("me", {}, token);
 export const logout = (token: string) => call<object>("logout", {}, token);
 export const listBases = (token: string) => call<{ bases: Base[] }>("list_bases", {}, token);
-export const getBase = (token: string, ref: { id?: string; code?: string }) =>
-  call<{ base: Base; files: CoffreFile[] }>("get_base", ref, token);
+export type BaseParent = { id: string; name: string; code?: string };
+// ref.within : cherche, par son code, une sous-base directe de la base indiquée
+export const getBase = (token: string, ref: { id?: string; code?: string; within?: string }) =>
+  call<{ base: Base; files: CoffreFile[]; children: Base[]; child_count: number; parent: BaseParent | null }>("get_base", ref, token);
 export const saveBase = (token: string, form: BaseForm, id?: string) =>
   call<{ base: Base }>("save_base", { id, ...form }, token);
 export const deleteBase = (token: string, id: string) => call<object>("delete_base", { id }, token);

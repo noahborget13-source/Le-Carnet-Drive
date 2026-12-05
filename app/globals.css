@@ -915,3 +915,24 @@ button.danger-solid{background:#d23f45;border-color:#d23f45;color:#fff}
 .cf-tree code, .cf-recent code { color: var(--text-dim); margin-right: 6px; }
 .cf-recent { padding-left: 0; display: flex; flex-direction: column; } .cf-recent li { display: flex; justify-content: space-between; gap: 10px; }
 @media (max-width: 640px) { .cf-info-row { grid-template-columns: 1fr; } .cf-nav { margin-left: 0; } }
+
+/* ---- Lecteur Word ---- */
+.docx-wrap { width: 100%; height: 100%; overflow: auto; align-self: flex-start; }
+.docx-page { background: #fff; color: #1b1b1b; max-width: 820px; margin: 0 auto; padding: 40px 48px; min-height: 100%; font-family: Calibri, "Segoe UI", Arial, sans-serif; font-size: 15px; line-height: 1.5; box-shadow: 0 1px 6px rgba(0,0,0,.25); }
+.docx-page p { margin: 0 0 8px; white-space: pre-wrap; word-break: break-word; }
+.docx-page h1, .docx-page h2, .docx-page h3, .docx-page h4, .docx-page h5, .docx-page h6 { font-family: inherit; color: #1f3864; margin: 18px 0 8px; }
+.docx-page h1 { font-size: 1.7rem; } .docx-page h2 { font-size: 1.4rem; } .docx-page h3 { font-size: 1.2rem; }
+.docx-li { position: relative; } .docx-bullet { position: absolute; left: -16px; }
+.docx-table { border-collapse: collapse; width: 100%; margin: 8px 0 14px; }
+.docx-table td { border: 1px solid #bbb; padding: 4px 8px; vertical-align: top; }
+.docx-table td p { margin: 0 0 4px; }
+.docx-note { text-align: center; margin: 8px 0; }
+
+/* ---- Écran de sélection des fichiers ---- */
+.cf-select { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+.cf-select h4 { margin: 0 0 8px; font-size: 0.9rem; color: var(--text-dim); }
+.cf-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px 14px; align-items: end; }
+.cf-range { display: flex; gap: 6px; } .cf-range input { min-width: 0; } .cf-range select { width: auto; }
+.cf-gosub { margin-top: 10px; display: flex; gap: 14px; align-items: end; flex-wrap: wrap; } .cf-gosub .cf-field { max-width: 360px; flex: 1; min-width: 220px; }
+.cf-count { margin: 8px 0 0; }
+.cf-sub { margin-bottom: 12px; }

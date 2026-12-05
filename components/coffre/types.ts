@@ -9,7 +9,7 @@ export type Screen =
   | { t: "FILES" } // BDF
   | { t: "LOG"; baseId?: string } // BDH
   | { t: "SEARCH"; q: string } // BDR
-  | { t: "BASE"; mode: "create" | "change" | "display"; id?: string }; // BD01 / BD02 / BD03
+  | { t: "BASE"; mode: "create" | "change" | "display"; id?: string; parentId?: string }; // BD01 / BD02 / BD03
 
 export type Ctx = {
   session: Session;

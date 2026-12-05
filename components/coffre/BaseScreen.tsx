@@ -7,6 +7,7 @@ import {
   fileUrl,
   fmtDateTime,
   getBase,
+  listBases,
   randomCode,
   readLog,
   saveBase,
@@ -14,6 +15,7 @@ import {
   uploadFile,
   type Base,
   type BaseForm,
+  type BaseParent,
   type BaseStatus,
   type CoffreFile,
   type LogRow,
@@ -23,7 +25,7 @@ import type { Ctx } from "./types";
 import CoffrePreview from "./CoffrePreview";
 import Grid, { type Col } from "./Grid";
 
-const EMPTY: BaseForm = { code: "", name: "", description: "", category: "", owner: "", status: "actif", info: [] };
+const EMPTY: BaseForm = { code: "", name: "", description: "", category: "", owner: "", status: "actif", info: [], parent_id: null };
 const CATEGORIES = ["Document", "Contrat", "Facture", "Rapport", "Technique", "Administratif", "Autre"];
 const STATUSES: BaseStatus[] = ["actif", "archivé", "verrouillé"];
 
@@ -36,6 +38,7 @@ function toForm(b: Base): BaseForm {
     owner: b.owner ?? "",
     status: b.status,
     info: b.info ?? [],
+    parent_id: b.parent_id ?? null,
   };
 }
 
@@ -46,9 +49,79 @@ const LOG_COLS: Col<LogRow>[] = [
   { key: "detail", label: "Détail", get: (r) => r.detail ?? "" },
 ];
 
-type Props = { ctx: Ctx; mode: "create" | "change" | "display"; id?: string };
+type Props = { ctx: Ctx; mode: "create" | "change" | "display"; id?: string; parentId?: string };
 
-export default function BaseScreen({ ctx, mode, id }: Props) {
+// ---- Sélection des fichiers (écran de sélection façon SAP) ----
+type Filters = {
+  name: string;
+  type: string;
+  desc: string;
+  from: string;
+  to: string;
+  minSize: string;
+  maxSize: string;
+  unit: "Ko" | "Mo";
+  sort: "date" | "name" | "size" | "type";
+  dir: "desc" | "asc";
+};
+const NO_FILTER: Filters = { name: "", type: "", desc: "", from: "", to: "", minSize: "", maxSize: "", unit: "Mo", sort: "date", dir: "desc" };
+const TYPES: { v: string; label: string }[] = [
+  { v: "", label: "Tous les types" },
+  { v: "image", label: "Images" },
+  { v: "pdf", label: "PDF" },
+  { v: "word", label: "Word" },
+  { v: "text", label: "Texte / code" },
+  { v: "video", label: "Vidéos" },
+  { v: "audio", label: "Audio" },
+  { v: "other", label: "Autres" },
+];
+const extOf = (f: { name: string }) => f.name.split(".").pop()?.toLowerCase() ?? "";
+
+function matchType(f: CoffreFile, t: string): boolean {
+  if (!t) return true;
+  const ext = extOf(f);
+  const k = kindOf(f);
+  if (t === "word") return k === "word" || ext === "doc" || ext === "docx";
+  if (t === "other") return k === "other" && ext !== "doc";
+  return k === t;
+}
+
+function applyFilters(files: CoffreFile[], f: Filters): CoffreFile[] {
+  const n = f.name.trim().toLowerCase();
+  const d = f.desc.trim().toLowerCase();
+  const mult = f.unit === "Mo" ? 1024 * 1024 : 1024;
+  const min = f.minSize.trim() === "" ? null : Number(f.minSize.replace(",", ".")) * mult;
+  const max = f.maxSize.trim() === "" ? null : Number(f.maxSize.replace(",", ".")) * mult;
+  const from = f.from ? new Date(f.from + "T00:00:00").getTime() : null;
+  const to = f.to ? new Date(f.to + "T23:59:59.999").getTime() : null;
+  const out = files.filter((x) => {
+    if (n && !x.name.toLowerCase().includes(n)) return false;
+    if (d && !(x.description ?? "").toLowerCase().includes(d)) return false;
+    if (!matchType(x, f.type)) return false;
+    const t = new Date(x.created_at).getTime();
+    if (from !== null && t < from) return false;
+    if (to !== null && t > to) return false;
+    if (min !== null && !isNaN(min) && x.size < min) return false;
+    if (max !== null && !isNaN(max) && x.size > max) return false;
+    return true;
+  });
+  const sign = f.dir === "asc" ? 1 : -1;
+  out.sort((a, b) => {
+    switch (f.sort) {
+      case "name":
+        return a.name.localeCompare(b.name, "fr", { numeric: true, sensitivity: "base" }) * sign;
+      case "size":
+        return (a.size - b.size) * sign;
+      case "type":
+        return extOf(a).localeCompare(extOf(b)) * sign || a.name.localeCompare(b.name, "fr") * sign;
+      default:
+        return (new Date(a.created_at).getTime() - new Date(b.created_at).getTime()) * sign;
+    }
+  });
+  return out;
+}
+
+export default function BaseScreen({ ctx, mode, id, parentId }: Props) {
   // Le contexte change à chaque rendu du parent : on le lit via une référence pour ne pas relancer les chargements.
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
@@ -58,7 +131,13 @@ export default function BaseScreen({ ctx, mode, id }: Props) {
 
   const [base, setBase] = useState<Base | null>(null);
   const [files, setFiles] = useState<CoffreFile[]>([]);
-  const [form, setForm] = useState<BaseForm>(EMPTY);
+  const [form, setForm] = useState<BaseForm>({ ...EMPTY, parent_id: parentId ?? null });
+  const [children, setChildren] = useState<Base[]>([]);
+  const [childCount, setChildCount] = useState(0);
+  const [parent, setParent] = useState<BaseParent | null>(null);
+  const [allBases, setAllBases] = useState<Base[]>([]);
+  const [filters, setFilters] = useState<Filters>(NO_FILTER);
+  const [subCode, setSubCode] = useState("");
   const [dirty, setDirty] = useState(false);
   const [loading, setLoading] = useState(Boolean(id));
   const [tab, setTab] = useState<"general" | "info" | "files" | "log">("general");
@@ -77,9 +156,24 @@ export default function BaseScreen({ ctx, mode, id }: Props) {
     if (!ctxRef.current.check(res) || !res.ok) return;
     setBase(res.base);
     setFiles(res.files);
+    setChildren(res.children);
+    setChildCount(res.child_count);
+    setParent(res.parent);
     setForm(toForm(res.base));
     setDirty(false);
   }, [id, token]);
+
+  // Liste des bases (administrateur en modification) : sert au choix de la base parente
+  useEffect(() => {
+    if (!editable) return;
+    let off = false;
+    listBases(token).then((r) => {
+      if (!off && r.ok) setAllBases(r.bases);
+    });
+    return () => {
+      off = true;
+    };
+  }, [editable, token]);
 
   useEffect(() => {
     load();
@@ -222,6 +316,35 @@ export default function BaseScreen({ ctx, mode, id }: Props) {
     );
   }
 
+  // Bases qui ne peuvent pas devenir parentes : elle-même et toutes ses sous-bases
+  const forbiddenParents = new Set<string>();
+  if (base) {
+    forbiddenParents.add(base.id);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const b of allBases) {
+        if (b.parent_id && forbiddenParents.has(b.parent_id) && !forbiddenParents.has(b.id)) {
+          forbiddenParents.add(b.id);
+          grew = true;
+        }
+      }
+    }
+  }
+
+  const shownFiles = applyFilters(files, filters);
+  const filtered = JSON.stringify(filters) !== JSON.stringify(NO_FILTER);
+  const setF = <K extends keyof Filters>(k: K, v: Filters[K]) => setFilters((f) => ({ ...f, [k]: v }));
+
+  async function goSub(e: React.FormEvent) {
+    e.preventDefault();
+    if (!base || !subCode.trim()) return;
+    const res = await getBase(token, { code: subCode.trim(), within: base.id });
+    if (!ctx.check(res) || !res.ok) return;
+    setSubCode("");
+    ctx.nav({ t: "BASE", mode: isAdmin && mode === "change" ? "change" : "display", id: res.base.id });
+  }
+
   const field = (label: string, node: React.ReactNode, wide = false) => (
     <label className={"cf-field" + (wide ? " wide" : "")}>
       <span className="cf-label">{label}</span>
@@ -241,6 +364,8 @@ export default function BaseScreen({ ctx, mode, id }: Props) {
         )}
         {isAdmin && base && mode === "display" && <button onClick={() => switchMode("change")}>✏️ Modifier</button>}
         {isAdmin && base && mode === "change" && <button onClick={() => switchMode("display")}>👁 Afficher</button>}
+        {base && parent && <button onClick={() => ctx.nav({ t: "BASE", mode: isAdmin && mode === "change" ? "change" : "display", id: parent.id })}>↑ Base parente</button>}
+        {isAdmin && base && <button onClick={() => ctx.nav({ t: "BASE", mode: "create", parentId: base.id })}>＋ Sous-base</button>}
         {base && <button onClick={refresh}>↻ Actualiser</button>}
         {isAdmin && base && (
           <button className="danger" onClick={removeBase}>
@@ -250,7 +375,7 @@ export default function BaseScreen({ ctx, mode, id }: Props) {
       </div>
 
       <div className="cf-head">
-        <h2>{base ? base.name : "Nouvelle base de données"}</h2>
+        <h2>{base ? base.name : form.parent_id ? "Nouvelle sous-base" : "Nouvelle base de données"}</h2>
         {base && <span className={"cf-badge st-" + base.status}>{base.status}</span>}
         {dirty && <span className="cf-badge st-dirty">modifié</span>}
       </div>
@@ -298,6 +423,28 @@ export default function BaseScreen({ ctx, mode, id }: Props) {
                   <span className="cf-val">{form.name}</span>
                 )
               )}
+              {isAdmin &&
+                field(
+                  "Base parente",
+                  editable ? (
+                    <select value={form.parent_id ?? ""} onChange={(e) => set("parent_id", e.target.value || null)}>
+                      <option value="">— Aucune (base principale) —</option>
+                      {allBases
+                        .filter((b) => !forbiddenParents.has(b.id))
+                        .map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name} ({b.code})
+                          </option>
+                        ))}
+                    </select>
+                  ) : parent ? (
+                    <button type="button" className="linkish" onClick={() => ctx.nav({ t: "BASE", mode: "display", id: parent.id })}>
+                      {parent.name}
+                    </button>
+                  ) : (
+                    <span className="cf-val">—</span>
+                  )
+                )}
               {field(
                 "Statut",
                 editable ? (
@@ -358,6 +505,7 @@ export default function BaseScreen({ ctx, mode, id }: Props) {
                 {field("Créée le", <span className="cf-val">{fmtDateTime(base.created_at)}</span>)}
                 {field("Dernière modification", <span className="cf-val">{fmtDateTime(base.updated_at)}</span>)}
                 {field("Fichiers", <span className="cf-val">{files.length}</span>)}
+                {field("Sous-bases", <span className="cf-val">{childCount}</span>)}
               </div>
             </section>
           )}
@@ -416,6 +564,121 @@ export default function BaseScreen({ ctx, mode, id }: Props) {
             <p className="muted">Enregistre d&apos;abord la base pour y ajouter des fichiers.</p>
           ) : (
             <>
+              <div className="cf-select">
+                <h4>Sélection des fichiers</h4>
+                <div className="cf-filters">
+                  <label className="cf-field">
+                    <span className="cf-label">Nom contient</span>
+                    <input value={filters.name} onChange={(e) => setF("name", e.target.value)} />
+                  </label>
+                  <label className="cf-field">
+                    <span className="cf-label">Type</span>
+                    <select value={filters.type} onChange={(e) => setF("type", e.target.value)}>
+                      {TYPES.map((t) => (
+                        <option key={t.v} value={t.v}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="cf-field">
+                    <span className="cf-label">Description contient</span>
+                    <input value={filters.desc} onChange={(e) => setF("desc", e.target.value)} />
+                  </label>
+                  <label className="cf-field">
+                    <span className="cf-label">Ajouté du</span>
+                    <input type="date" value={filters.from} onChange={(e) => setF("from", e.target.value)} />
+                  </label>
+                  <label className="cf-field">
+                    <span className="cf-label">au</span>
+                    <input type="date" value={filters.to} onChange={(e) => setF("to", e.target.value)} />
+                  </label>
+                  <div className="cf-field">
+                    <span className="cf-label">Taille (min – max)</span>
+                    <span className="cf-range">
+                      <input inputMode="decimal" aria-label="Taille minimale" value={filters.minSize} onChange={(e) => setF("minSize", e.target.value)} />
+                      <input inputMode="decimal" aria-label="Taille maximale" value={filters.maxSize} onChange={(e) => setF("maxSize", e.target.value)} />
+                      <select aria-label="Unité" value={filters.unit} onChange={(e) => setF("unit", e.target.value as Filters["unit"])}>
+                        <option value="Ko">Ko</option>
+                        <option value="Mo">Mo</option>
+                      </select>
+                    </span>
+                  </div>
+                  <div className="cf-field">
+                    <span className="cf-label">Trier par</span>
+                    <span className="cf-range">
+                      <select aria-label="Critère de tri" value={filters.sort} onChange={(e) => setF("sort", e.target.value as Filters["sort"])}>
+                        <option value="date">Date d&apos;ajout</option>
+                        <option value="name">Nom</option>
+                        <option value="size">Taille</option>
+                        <option value="type">Type</option>
+                      </select>
+                      <select aria-label="Ordre" value={filters.dir} onChange={(e) => setF("dir", e.target.value as Filters["dir"])}>
+                        <option value="desc">Décroissant</option>
+                        <option value="asc">Croissant</option>
+                      </select>
+                    </span>
+                  </div>
+                  <div className="cf-field">
+                    <span className="cf-label">&nbsp;</span>
+                    <button type="button" disabled={!filtered} onClick={() => setFilters(NO_FILTER)}>
+                      ✕ Réinitialiser
+                    </button>
+                  </div>
+                </div>
+                <form className="cf-gosub" onSubmit={goSub}>
+                  <label className="cf-field">
+                    <span className="cf-label">Aller à la sous-base (code)</span>
+                    <span className="cf-code">
+                      <input value={subCode} spellCheck={false} autoComplete="off" onChange={(e) => setSubCode(e.target.value)} />
+                      <button type="submit" disabled={!subCode.trim()}>
+                        Ouvrir ▶
+                      </button>
+                    </span>
+                  </label>
+                  {!isAdmin && childCount > 0 && (
+                    <span className="muted small">
+                      Cette base contient {childCount} sous-base{childCount > 1 ? "s" : ""} : saisis son code pour y accéder.
+                    </span>
+                  )}
+                </form>
+                <p className="muted small cf-count">
+                  {shownFiles.length} fichier{shownFiles.length > 1 ? "s" : ""}
+                  {filtered ? ` sur ${files.length}` : ""}
+                </p>
+              </div>
+              {isAdmin && children.length > 0 && (
+                <div className="cf-table-wrap cf-sub">
+                  <table className="cf-table">
+                    <thead>
+                      <tr>
+                        <th>Sous-base</th>
+                        <th>Code</th>
+                        <th>Statut</th>
+                        <th className="r">Fichiers</th>
+                        <th />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {children.map((c) => (
+                        <tr key={c.id}>
+                          <td>📂 {c.name}</td>
+                          <td>
+                            <code>{c.code}</code>
+                          </td>
+                          <td>
+                            <span className={"cf-badge st-" + c.status}>{c.status}</span>
+                          </td>
+                          <td className="r">{c.file_count ?? 0}</td>
+                          <td>
+                            <button onClick={() => ctx.nav({ t: "BASE", mode: mode === "change" ? "change" : "display", id: c.id })}>Ouvrir</button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
               {editable && (
                 <div
                   className={"dropzone" + (dragging ? " active" : "")}
@@ -456,7 +719,7 @@ export default function BaseScreen({ ctx, mode, id }: Props) {
                     </tr>
                   </thead>
                   <tbody>
-                    {files.map((f) => (
+                    {shownFiles.map((f) => (
                       <tr key={f.id}>
                         <td>
                           <span className="cf-fname">
@@ -509,10 +772,10 @@ export default function BaseScreen({ ctx, mode, id }: Props) {
                         </td>
                       </tr>
                     ))}
-                    {files.length === 0 && (
+                    {shownFiles.length === 0 && (
                       <tr>
                         <td colSpan={5} className="muted cf-empty">
-                          Aucun fichier dans cette base.
+                          {files.length === 0 ? "Aucun fichier dans cette base." : "Aucun fichier ne correspond à la sélection."}
                         </td>
                       </tr>
                     )}

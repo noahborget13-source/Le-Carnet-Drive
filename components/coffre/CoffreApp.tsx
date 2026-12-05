@@ -198,7 +198,7 @@ export default function CoffreApp({ session, onExit }: Props) {
       body = <SearchScreen ctx={ctx} q={screen.q} />;
       break;
     case "BASE":
-      body = <BaseScreen ctx={ctx} mode={screen.mode} id={screen.id} />;
+      body = <BaseScreen ctx={ctx} mode={screen.mode} id={screen.id} parentId={screen.parentId} />;
       break;
   }
 

@@ -176,3 +176,7 @@ grant execute on function public.coffre_login(text, text), public.coffre_session
 insert into storage.buckets (id, name, public, file_size_limit)
 values ('coffre', 'coffre', false, 52428800)
 on conflict (id) do nothing;
+
+-- Sous-bases : une base peut avoir une base parente (supprimer une base impose de supprimer d'abord ses sous-bases)
+alter table public.coffre_bases add column if not exists parent_id uuid references public.coffre_bases (id) on delete restrict;
+create index if not exists coffre_bases_parent_idx on public.coffre_bases (parent_id);

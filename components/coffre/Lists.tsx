@@ -68,6 +68,11 @@ function useLoad<T>(ctx: Ctx, fetcher: () => Promise<{ ok: boolean; error?: stri
 export function ListScreen({ ctx }: { ctx: Ctx }) {
   const token = ctx.session.token;
   const { data, reload } = useLoad<Base[]>(ctx, () => listBases(token), (r: { bases: Base[] }) => r.bases);
+  const cols: Col<Base>[] = (() => {
+    const names = new Map((data ?? []).map((b) => [b.id, b.name]));
+    const parentCol: Col<Base> = { key: "parent", label: "Base parente", get: (b) => (b.parent_id ? names.get(b.parent_id) ?? "" : "") };
+    return [...BASE_COLS.slice(0, 2), parentCol, ...BASE_COLS.slice(2)];
+  })();
   const [sel, setSel] = useState<Base | null>(null);
   const open = (b: Base, mode: "display" | "change") => ctx.nav({ t: "BASE", mode, id: b.id });
   return (
@@ -82,7 +87,7 @@ export function ListScreen({ ctx }: { ctx: Ctx }) {
       {data === null ? (
         <p className="muted cf-pad">Chargement…</p>
       ) : (
-        <Grid cols={BASE_COLS} rows={data} rowKey={(b) => b.id} onSelect={setSel} onOpen={(b) => open(b, "display")} exportName="bases" empty="Aucune base de données. Utilise « Créer » (BD01)." />
+        <Grid cols={cols} rows={data} rowKey={(b) => b.id} onSelect={setSel} onOpen={(b) => open(b, "display")} exportName="bases" empty="Aucune base de données. Utilise « Créer » (BD01)." />
       )}
     </div>
   );

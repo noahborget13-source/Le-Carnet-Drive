@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ES_BUCKET, downloadFile, getEs } from "@/lib/espagnol";
 import { kindOf } from "@/lib/files";
+import DocxView from "@/components/DocxView";
 
 type Props = {
   file: { name: string; path: string; mime_type: string | null };
@@ -71,6 +72,7 @@ export default function EsPreview({ file, onClose }: Props) {
           {url && kind === "pdf" && <iframe src={url} title={file.name} />}
           {url && kind === "video" && <video src={url} controls />}
           {url && kind === "audio" && <audio src={url} controls />}
+          {url && kind === "word" && <DocxView url={url} />}
           {url && kind === "text" && (text === null ? <p className="muted">Chargement…</p> : <pre>{text}</pre>)}
         </div>
       </div>
