@@ -23,6 +23,8 @@ import {
 import { KIND_ICON, formatSize, kindOf } from "@/lib/files";
 import type { Ctx } from "./types";
 import CoffrePreview from "./CoffrePreview";
+import DrivePicker from "./DrivePicker";
+import { BUCKET, getSupabase, type FileRow } from "@/lib/supabase";
 import Grid, { type Col } from "./Grid";
 
 const EMPTY: BaseForm = { code: "", name: "", description: "", category: "", owner: "", status: "actif", info: [], parent_id: null };
@@ -138,6 +140,7 @@ export default function BaseScreen({ ctx, mode, id, parentId }: Props) {
   const [allBases, setAllBases] = useState<Base[]>([]);
   const [filters, setFilters] = useState<Filters>(NO_FILTER);
   const [subCode, setSubCode] = useState("");
+  const [picking, setPicking] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [loading, setLoading] = useState(Boolean(id));
   const [tab, setTab] = useState<"general" | "info" | "files" | "log">("general");
@@ -293,6 +296,52 @@ export default function BaseScreen({ ctx, mode, id, parentId }: Props) {
     if (added) ctx.say(`${added} fichier${added > 1 ? "s" : ""} ajouté${added > 1 ? "s" : ""}.`, "ok");
     const res = await getBase(token, { id: base.id });
     if (res.ok) setFiles(res.files);
+  }
+
+  // Déplace des fichiers du Drive (compte Le Carnet) vers cette base : envoi dans le coffre, puis retrait du Drive
+  async function moveFromDrive(rows: FileRow[]) {
+    if (!base) return;
+    if (!window.confirm(`Déplacer ${rows.length} fichier${rows.length > 1 ? "s" : ""} de ton Drive vers « ${base.name} » ? Ils seront retirés de ton Drive.`)) return;
+    setPicking(false);
+    const supabase = getSupabase();
+    let moved = 0;
+    let notRemoved = 0;
+    let failure: string | null = null;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      setUploading(`${row.name} (${i + 1}/${rows.length})`);
+      const signed = await supabase.storage.from(BUCKET).createSignedUrl(row.path, 300);
+      if (signed.error || !signed.data) {
+        failure = `${row.name} : ${signed.error?.message ?? "lecture impossible"}`;
+        break;
+      }
+      let blob: Blob;
+      try {
+        const r = await fetch(signed.data.signedUrl);
+        if (!r.ok) throw new Error("lecture");
+        blob = await r.blob();
+      } catch {
+        failure = `${row.name} : lecture impossible`;
+        break;
+      }
+      const file = new File([blob], row.name, { type: row.mime_type || blob.type || "application/octet-stream" });
+      const res = await uploadFile(token, base.id, file);
+      if (!ctx.check(res) || !res.ok) {
+        failure = `${row.name} : ${res.ok ? "envoi impossible" : res.error}`;
+        break;
+      }
+      moved++;
+      // Le fichier est bien dans le coffre : on le retire du Drive
+      const rm = await supabase.storage.from(BUCKET).remove([row.path]);
+      const del = rm.error ? { error: rm.error } : await supabase.from("drive_files").delete().eq("id", row.id);
+      if (rm.error || del.error) notRemoved++;
+    }
+    setUploading(null);
+    const res = await getBase(token, { id: base.id });
+    if (res.ok) setFiles(res.files);
+    if (failure) ctx.say(`${moved} fichier(s) déplacé(s). Arrêt : ${failure}`, "err");
+    else if (notRemoved) ctx.say(`${moved} fichier(s) copié(s), mais ${notRemoved} n'ont pas pu être retiré(s) du Drive.`, "warn");
+    else ctx.say(`${moved} fichier${moved > 1 ? "s" : ""} déplacé${moved > 1 ? "s" : ""} du Drive vers le coffre.`, "ok");
   }
 
   async function patchFile(f: CoffreFile, patch: { name?: string; description?: string }) {
@@ -680,6 +729,14 @@ export default function BaseScreen({ ctx, mode, id, parentId }: Props) {
                 </div>
               )}
               {editable && (
+                <div className="cf-toolbar" style={{ marginBottom: 10 }}>
+                  <button onClick={() => setPicking(true)} disabled={uploading !== null}>
+                    📥 Déplacer depuis mon Drive
+                  </button>
+                  {uploading && <span className="muted small">Envoi de « {uploading} »…</span>}
+                </div>
+              )}
+              {editable && (
                 <div
                   className={"dropzone" + (dragging ? " active" : "")}
                   onDragOver={(e) => {
@@ -798,6 +855,7 @@ export default function BaseScreen({ ctx, mode, id, parentId }: Props) {
         </section>
       )}
 
+      {picking && <DrivePicker onClose={() => setPicking(false)} onPick={moveFromDrive} />}
       {preview && <CoffrePreview token={token} file={preview} onClose={() => setPreview(null)} onDownload={() => download(preview)} />}
     </div>
   );
