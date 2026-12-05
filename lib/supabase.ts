@@ -26,4 +26,12 @@ export type FileRow = {
   size: number;
   mime_type: string | null;
   created_at: string;
+  folder_id: string | null;
+};
+
+export type FolderRow = {
+  id: string;
+  parent_id: string | null;
+  name: string;
+  created_at: string;
 };
