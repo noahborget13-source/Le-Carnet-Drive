@@ -69,7 +69,7 @@ const TYPES: { v: string; label: string }[] = [
   { v: "", label: "Tous les types" },
   { v: "image", label: "Images" },
   { v: "pdf", label: "PDF" },
-  { v: "word", label: "Word" },
+  { v: "word", label: "Word / ODT" },
   { v: "text", label: "Texte / code" },
   { v: "video", label: "Vidéos" },
   { v: "audio", label: "Audio" },
@@ -81,7 +81,7 @@ function matchType(f: CoffreFile, t: string): boolean {
   if (!t) return true;
   const ext = extOf(f);
   const k = kindOf(f);
-  if (t === "word") return k === "word" || ext === "doc" || ext === "docx";
+  if (t === "word") return k === "word" || k === "odt" || ext === "doc" || ext === "docx" || ext === "odt";
   if (t === "other") return k === "other" && ext !== "doc";
   return k === t;
 }
