@@ -7,6 +7,7 @@ import BaseScreen from "./BaseScreen";
 import { FilesScreen, ListScreen, LogScreen, SearchScreen } from "./Lists";
 import { TITLES, tcodeOf, type Ctx, type Kind, type Screen } from "./types";
 
+const PANEL_URL = "https://le-carnet-beta.vercel.app/panel/";
 const ICONS: Record<Kind, string> = { ok: "✔", info: "ℹ", warn: "⚠", err: "✖" };
 
 const TREE: { group: string; items: { code: string; label: string }[] }[] = [
@@ -26,7 +27,13 @@ const TREE: { group: string; items: { code: string; label: string }[] }[] = [
       { code: "BDR", label: "Rechercher" },
     ],
   },
-  { group: "Administration", items: [{ code: "BDH", label: "Historique des modifications" }] },
+  {
+    group: "Administration",
+    items: [
+      { code: "BDH", label: "Historique des modifications" },
+      { code: "BD007", label: "Panel supra admin (Le Carnet)" },
+    ],
+  },
 ];
 
 type Props = { session: Session; onExit: () => void };
@@ -123,6 +130,14 @@ export default function CoffreApp({ session, onExit }: Props) {
     const arg = rest.join(" ").trim();
 
     if (cmd === "EX" || cmd === "/NEX") return exit();
+
+    // BD007 : ouvre le panel supra admin de Le Carnet (administrateur uniquement)
+    if (cmd === "BD007" && isAdmin) {
+      const w = window.open(PANEL_URL, "_blank", "noopener");
+      if (w) say("Panel supra admin ouvert dans un nouvel onglet.", "ok");
+      else window.location.href = PANEL_URL;
+      return;
+    }
     if (cmd === "MENU") return toMenu();
 
     const cur = screen.t === "BASE" && screen.id ? screen : null;
@@ -255,7 +270,7 @@ export default function CoffreApp({ session, onExit }: Props) {
           </>
         ) : (
           <span className="muted small">
-            {isAdmin ? "Saisis un code de transaction (BD01, BDL, BDF, BDR, BDH) ou le code d'une base." : "Lecture seule."}
+            {isAdmin ? "Saisis un code de transaction (BD01, BDL, BDF, BDR, BDH, BD007) ou le code d'une base." : "Lecture seule."}
           </span>
         )}
       </footer>
